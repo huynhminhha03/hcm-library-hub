@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
-import { Plus, Trash2, Settings, Upload, Loader2 } from "lucide-react";
+import { Plus, Trash2, Settings, Upload, Loader2, Search, X, RotateCcw } from "lucide-react";
 import { createFileRoute } from "@tanstack/react-router";
 import { getCloudinaryConfig, setCloudinaryConfig, uploadAudioToCloudinary } from "@/lib/cloudinary";
 
@@ -36,6 +36,9 @@ function PhatThanhPage() {
   const [cloudName, setCloudName] = useState(cfg.cloudName);
   const [preset, setPreset] = useState(cfg.uploadPreset);
 
+  // Filter states
+  const [search, setSearch] = useState("");
+  const [filterTuan, setFilterTuan] = useState<string>("all");
   const [filterThang, setFilterThang] = useState<number>(now.getMonth() + 1);
   const [filterNam, setFilterNam] = useState<number>(now.getFullYear());
 
@@ -51,11 +54,34 @@ function PhatThanhPage() {
     },
   });
 
+  const filteredRows = useMemo(() => {
+    return rows.filter((r) => {
+      const q = search.trim().toLowerCase();
+      if (q) {
+        const matchTitle = r.tieu_de.toLowerCase().includes(q);
+        const matchFile = (r.file_name || "").toLowerCase().includes(q);
+        const matchNotes = (r.ghi_chu || "").toLowerCase().includes(q);
+        if (!matchTitle && !matchFile && !matchNotes) return false;
+      }
+      if (filterTuan !== "all") {
+        if (String(r.tuan) !== filterTuan) return false;
+      }
+      return true;
+    });
+  }, [rows, search, filterTuan]);
+
   const grouped = useMemo(() => {
     const g: Record<number, PT[]> = { 1: [], 2: [], 3: [], 4: [], 5: [] };
-    for (const r of rows) (g[r.tuan] ??= []).push(r);
+    for (const r of filteredRows) (g[r.tuan] ??= []).push(r);
     return g;
-  }, [rows]);
+  }, [filteredRows]);
+
+  const hasFilter = search !== "" || filterTuan !== "all";
+
+  function resetFilters() {
+    setSearch("");
+    setFilterTuan("all");
+  }
 
   function reset() {
     setTieuDe(""); setGhiChu(""); setTuan(1);
@@ -97,6 +123,7 @@ function PhatThanhPage() {
   }
 
   const years = Array.from({ length: 6 }, (_, i) => now.getFullYear() - 3 + i);
+  const weeksToDisplay = filterTuan === "all" ? [1, 2, 3, 4, 5] : [Number(filterTuan)];
 
   return (
     <div className="space-y-4">
@@ -160,24 +187,72 @@ function PhatThanhPage() {
         </div>
       </div>
 
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-          <CardTitle className="text-base">Lọc theo tháng</CardTitle>
-          <div className="flex gap-2">
-            <Select value={String(filterThang)} onValueChange={(v) => setFilterThang(Number(v))}>
-              <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
-              <SelectContent>{Array.from({ length: 12 }, (_, i) => i + 1).map((n) => <SelectItem key={n} value={String(n)}>Tháng {n}</SelectItem>)}</SelectContent>
-            </Select>
-            <Select value={String(filterNam)} onValueChange={(v) => setFilterNam(Number(v))}>
-              <SelectTrigger className="w-28"><SelectValue /></SelectTrigger>
-              <SelectContent>{years.map((y) => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent>
-            </Select>
+      {/* Filter Bar */}
+      <Card className="p-4 space-y-3 bg-muted/40">
+        <div className="flex flex-wrap gap-3 items-center justify-between">
+          <div className="flex flex-wrap gap-2 items-center flex-1 min-w-[280px]">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Tìm tiêu đề, tên file, ghi chú..."
+                className="pl-9 pr-8 bg-background"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              {search && (
+                <button
+                  onClick={() => setSearch("")}
+                  className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="w-[140px]">
+              <Select value={filterTuan} onValueChange={setFilterTuan}>
+                <SelectTrigger className="bg-background">
+                  <SelectValue placeholder="Chọn tuần" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Tất cả các tuần</SelectItem>
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <SelectItem key={n} value={String(n)}>Tuần {n}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="w-[130px]">
+              <Select value={String(filterThang)} onValueChange={(v) => setFilterThang(Number(v))}>
+                <SelectTrigger className="bg-background"><SelectValue /></SelectTrigger>
+                <SelectContent>{Array.from({ length: 12 }, (_, i) => i + 1).map((n) => <SelectItem key={n} value={String(n)}>Tháng {n}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+
+            <div className="w-[110px]">
+              <Select value={String(filterNam)} onValueChange={(v) => setFilterNam(Number(v))}>
+                <SelectTrigger className="bg-background"><SelectValue /></SelectTrigger>
+                <SelectContent>{years.map((y) => <SelectItem key={y} value={String(y)}>{y}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+
+            {hasFilter && (
+              <Button variant="ghost" size="sm" onClick={resetFilters} className="text-muted-foreground hover:text-foreground">
+                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                Đặt lại
+              </Button>
+            )}
           </div>
-        </CardHeader>
+
+          <div className="text-xs text-muted-foreground font-medium">
+            Hiển thị <span className="text-foreground font-bold">{filteredRows.length}</span> / {rows.length} file (Tháng {filterThang}/{filterNam})
+          </div>
+        </div>
       </Card>
 
       <div className="grid gap-4 md:grid-cols-2">
-        {[1, 2, 3, 4, 5].map((wk) => (
+        {weeksToDisplay.map((wk) => (
           <Card key={wk}>
             <CardHeader><CardTitle className="text-base">Tuần {wk} <span className="text-sm font-normal text-muted-foreground">({grouped[wk]?.length ?? 0} file)</span></CardTitle></CardHeader>
             <CardContent className="space-y-3">

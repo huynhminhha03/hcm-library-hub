@@ -137,6 +137,7 @@ export type Database = {
           quan_so: number | null
           stt: number
           thoi_gian: string
+          thoi_gian_ket_thuc: string | null
           updated_at: string
         }
         Insert: {
@@ -148,6 +149,7 @@ export type Database = {
           quan_so?: number | null
           stt: number
           thoi_gian?: string
+          thoi_gian_ket_thuc?: string | null
           updated_at?: string
         }
         Update: {
@@ -159,6 +161,7 @@ export type Database = {
           quan_so?: number | null
           stt?: number
           thoi_gian?: string
+          thoi_gian_ket_thuc?: string | null
           updated_at?: string
         }
         Relationships: []

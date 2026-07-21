@@ -1,28 +1,85 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Card } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, FileDown } from "lucide-react";
+import {
+  Plus, Pencil, Trash2, FileDown, Search, X, RotateCcw,
+  Clock, Users, Activity, List, LayoutGrid, CheckCircle2, Calendar
+} from "lucide-react";
 import { exportToExcel } from "@/lib/excel";
 import { createFileRoute } from "@tanstack/react-router";
 import { format } from "date-fns";
 
 export const Route = createFileRoute("/_authenticated/hoat-dong")({ component: HDPage });
 
-type H = { id: string; stt: number; thoi_gian: string; noi_dung: string; quan_so: number | null; ket_qua: string | null };
+type H = {
+  id: string;
+  stt: number;
+  thoi_gian: string;
+  thoi_gian_ket_thuc?: string | null;
+  noi_dung: string;
+  quan_so: number | null;
+  ket_qua: string | null;
+};
+
+function formatTimeRangeVN(startStr: string | null | undefined, endStr: string | null | undefined): string {
+  if (!startStr) return "—";
+  try {
+    const normStart = startStr.includes("T") || startStr.includes(":") || startStr.includes(" ")
+      ? startStr
+      : `${startStr}T08:00:00`;
+    const dStart = new Date(normStart);
+    if (isNaN(dStart.getTime())) return startStr;
+
+    const startH = String(dStart.getHours()).padStart(2, "0");
+    const startM = String(dStart.getMinutes()).padStart(2, "0");
+    const startDay = String(dStart.getDate()).padStart(2, "0");
+    const startMonth = String(dStart.getMonth() + 1).padStart(2, "0");
+    const startYear = dStart.getFullYear();
+
+    if (!endStr) {
+      return `${startH}:${startM} - ${startDay}/${startMonth}/${startYear}`;
+    }
+
+    const normEnd = endStr.includes("T") || endStr.includes(":") || endStr.includes(" ")
+      ? endStr
+      : `${endStr}T11:30:00`;
+    const dEnd = new Date(normEnd);
+    if (isNaN(dEnd.getTime())) return `${startH}:${startM} - ${startDay}/${startMonth}/${startYear}`;
+
+    const endH = String(dEnd.getHours()).padStart(2, "0");
+    const endM = String(dEnd.getMinutes()).padStart(2, "0");
+
+    return `${startH}:${startM} đến ${endH}:${endM} (${startDay}/${startMonth}/${startYear})`;
+  } catch {
+    return startStr || "—";
+  }
+}
 
 function HDPage() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Partial<H> | null>(null);
+  const [viewMode, setViewMode] = useState<"table" | "cards">("cards");
+
+  // Form Date & Time state (single date + start time + end time)
+  const [formDate, setFormDate] = useState(format(new Date(), "yyyy-MM-dd"));
+  const [startTime, setStartTime] = useState("08:00");
+  const [endTime, setEndTime] = useState("11:30");
+
+  // Filter states
+  const [search, setSearch] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
 
   const { data: rows = [] } = useQuery({
     queryKey: ["hoat_dong"],
@@ -33,88 +90,452 @@ function HDPage() {
     },
   });
 
+  const filteredRows = useMemo(() => {
+    return rows.filter((r) => {
+      const q = search.trim().toLowerCase();
+      if (q) {
+        const matchContent = r.noi_dung.toLowerCase().includes(q);
+        const matchResult = (r.ket_qua || "").toLowerCase().includes(q);
+        const matchStt = String(r.stt).includes(q);
+        if (!matchContent && !matchResult && !matchStt) return false;
+      }
+      const rDate = r.thoi_gian.slice(0, 10);
+      if (startDate && rDate < startDate) return false;
+      if (endDate && rDate > endDate) return false;
+
+      return true;
+    });
+  }, [rows, search, startDate, endDate]);
+
+  // Statistics
+  const metrics = useMemo(() => {
+    const totalCount = rows.length;
+    const totalParticipants = rows.reduce((acc, r) => acc + (r.quan_so || 0), 0);
+    const latestActivity = rows[rows.length - 1]?.thoi_gian || null;
+    return { totalCount, totalParticipants, latestActivity };
+  }, [rows]);
+
+  const hasFilter = search !== "" || startDate !== "" || endDate !== "";
+
+  function resetFilters() {
+    setSearch("");
+    setStartDate("");
+    setEndDate("");
+  }
+
+  function handleOpenModal(item?: Partial<H>) {
+    if (item && item.id) {
+      setEditing(item);
+      setFormDate(item.thoi_gian ? item.thoi_gian.slice(0, 10) : format(new Date(), "yyyy-MM-dd"));
+      setStartTime(item.thoi_gian && item.thoi_gian.includes("T") ? item.thoi_gian.slice(11, 16) : "08:00");
+      setEndTime(item.thoi_gian_ket_thuc && item.thoi_gian_ket_thuc.includes("T") ? item.thoi_gian_ket_thuc.slice(11, 16) : "");
+    } else {
+      setEditing({});
+      setFormDate(format(new Date(), "yyyy-MM-dd"));
+      setStartTime("08:00");
+      setEndTime("11:30");
+    }
+    setOpen(true);
+  }
+
   async function save() {
-    if (!editing?.noi_dung) return toast.error("Nhập nội dung");
+    if (!editing?.noi_dung) return toast.error("Nhập nội dung hoạt động");
+    if (!formDate) return toast.error("Vui lòng chọn ngày diễn ra");
+
+    const fullStart = `${formDate}T${startTime || "08:00"}`;
+    const fullEnd = endTime ? `${formDate}T${endTime}` : null;
+
+    const payload = {
+      ...editing,
+      thoi_gian: fullStart,
+      thoi_gian_ket_thuc: fullEnd,
+    };
+
     if (editing.id) {
-      const { error } = await supabase.from("hoat_dong").update(editing).eq("id", editing.id);
+      const { error } = await supabase.from("hoat_dong").update(payload).eq("id", editing.id);
       if (error) return toast.error(error.message);
     } else {
       const stt = (rows.reduce((m, r) => Math.max(m, r.stt), 0) || 0) + 1;
-      const { error } = await supabase.from("hoat_dong").insert({ ...editing, stt, thoi_gian: editing.thoi_gian || format(new Date(), "yyyy-MM-dd") } as never);
+      const { error } = await supabase.from("hoat_dong").insert({
+        ...payload,
+        stt,
+      } as never);
       if (error) return toast.error(error.message);
     }
-    toast.success("Đã lưu");
+    toast.success("Đã lưu hoạt động");
     setOpen(false); setEditing(null);
     qc.invalidateQueries({ queryKey: ["hoat_dong"] });
   }
+
   async function remove(id: string) {
     const { error } = await supabase.from("hoat_dong").delete().eq("id", id);
     if (error) return toast.error(error.message);
-    toast.success("Đã xoá");
+    toast.success("Đã xoá hoạt động");
     qc.invalidateQueries({ queryKey: ["hoat_dong"] });
   }
+
   function doExport() {
-    exportToExcel(rows.map((r) => ({ STT: r.stt, "Thời gian": r.thoi_gian, "Nội dung hoạt động": r.noi_dung, "Quân số": r.quan_so, "Kết quả": r.ket_qua })), "so-hoat-dong-phong-hcm");
+    exportToExcel(filteredRows.map((r) => ({ STT: r.stt, "Thời gian": formatTimeRangeVN(r.thoi_gian, r.thoi_gian_ket_thuc), "Nội dung hoạt động": r.noi_dung, "Quân số": r.quan_so, "Kết quả": r.ket_qua })), "so-hoat-dong-phong-hcm");
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
+    <div className="space-y-6">
+      {/* Header Banner */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-2xl font-bold">Theo dõi hoạt động phòng</h2>
-          <p className="text-sm text-muted-foreground">Nhật ký các hoạt động của Phòng Hồ Chí Minh</p>
+          <div className="flex items-center gap-2">
+            <h2 className="text-2xl font-bold tracking-tight">Theo dõi hoạt động phòng</h2>
+            <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20 font-semibold">
+              Nhật ký phòng Hồ Chí Minh
+            </Badge>
+          </div>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Quản lý và ghi nhận thông tin các hoạt động chính trị, tuyên truyền, học tập
+          </p>
         </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={doExport}><FileDown className="mr-2 h-4 w-4" />Xuất Excel</Button>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={doExport} className="shadow-sm">
+            <FileDown className="mr-2 h-4 w-4 text-emerald-600" />
+            Xuất Excel
+          </Button>
           <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) setEditing(null); }}>
-            <DialogTrigger asChild><Button onClick={() => setEditing({ thoi_gian: format(new Date(), "yyyy-MM-dd") })}><Plus className="mr-2 h-4 w-4" />Thêm</Button></DialogTrigger>
-            <DialogContent>
-              <DialogHeader><DialogTitle>{editing?.id ? "Sửa" : "Thêm"} hoạt động</DialogTitle></DialogHeader>
-              <div className="space-y-3">
-                <div className="space-y-1"><Label>Thời gian</Label><Input type="date" value={editing?.thoi_gian ?? ""} onChange={(e) => setEditing({ ...editing, thoi_gian: e.target.value })} /></div>
-                <div className="space-y-1"><Label>Nội dung hoạt động *</Label><Textarea rows={3} value={editing?.noi_dung ?? ""} onChange={(e) => setEditing({ ...editing, noi_dung: e.target.value })} /></div>
-                <div className="space-y-1"><Label>Quân số tham gia</Label><Input type="number" value={editing?.quan_so ?? ""} onChange={(e) => setEditing({ ...editing, quan_so: e.target.value ? Number(e.target.value) : null })} /></div>
-                <div className="space-y-1"><Label>Kết quả</Label><Textarea rows={3} value={editing?.ket_qua ?? ""} onChange={(e) => setEditing({ ...editing, ket_qua: e.target.value })} /></div>
+            <DialogTrigger asChild>
+              <Button onClick={() => handleOpenModal()} className="shadow-md">
+                <Plus className="mr-2 h-4 w-4" />
+                Thêm hoạt động
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-md">
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2 text-xl">
+                  <Activity className="h-5 w-5 text-primary" />
+                  {editing?.id ? "Sửa hoạt động" : "Thêm hoạt động mới"}
+                </DialogTitle>
+              </DialogHeader>
+
+              <div className="space-y-3 py-2">
+                {/* Single Date Picker */}
+                <div className="space-y-1.5">
+                  <Label className="flex items-center gap-1.5 font-semibold">
+                    <Calendar className="h-4 w-4 text-primary" />
+                    <span>Ngày diễn ra hoạt động *</span>
+                  </Label>
+                  <Input
+                    type="date"
+                    value={formDate}
+                    onChange={(e) => setFormDate(e.target.value)}
+                  />
+                </div>
+
+                {/* Start Time & End Time in 2 columns */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="flex items-center gap-1 text-xs">
+                      <Clock className="h-3.5 w-3.5 text-primary" />
+                      <span>Giờ bắt đầu *</span>
+                    </Label>
+                    <Input
+                      type="time"
+                      value={startTime}
+                      onChange={(e) => setStartTime(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="flex items-center gap-1 text-xs">
+                      <Clock className="h-3.5 w-3.5 text-muted-foreground" />
+                      <span>Giờ kết thúc</span>
+                    </Label>
+                    <Input
+                      type="time"
+                      value={endTime}
+                      onChange={(e) => setEndTime(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>Nội dung hoạt động *</Label>
+                  <Textarea rows={3} placeholder="Nhập nội dung hoạt động, tọa đàm, sinh hoạt..." value={editing?.noi_dung ?? ""} onChange={(e) => setEditing({ ...editing, noi_dung: e.target.value })} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Quân số tham gia</Label>
+                  <Input type="number" placeholder="Ví dụ: 45 người" value={editing?.quan_so ?? ""} onChange={(e) => setEditing({ ...editing, quan_so: e.target.value ? Number(e.target.value) : null })} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Kết quả thực hiện</Label>
+                  <Textarea rows={3} placeholder="Đánh giá kết quả, khen thưởng..." value={editing?.ket_qua ?? ""} onChange={(e) => setEditing({ ...editing, ket_qua: e.target.value })} />
+                </div>
               </div>
-              <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>Huỷ</Button><Button onClick={save}>Lưu</Button></DialogFooter>
+
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setOpen(false)}>Huỷ</Button>
+                <Button onClick={save}>Lưu hoạt động</Button>
+              </DialogFooter>
             </DialogContent>
           </Dialog>
         </div>
       </div>
 
-      <Card>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead className="w-16">STT</TableHead>
-              <TableHead className="w-28">Thời gian</TableHead>
-              <TableHead>Nội dung</TableHead>
-              <TableHead className="w-24">Quân số</TableHead>
-              <TableHead>Kết quả</TableHead>
-              <TableHead className="w-24 text-right">Thao tác</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.length === 0 && <TableRow><TableCell colSpan={6} className="py-8 text-center text-muted-foreground">Chưa có dữ liệu</TableCell></TableRow>}
-            {rows.map((r) => (
-              <TableRow key={r.id}>
-                <TableCell>{r.stt}</TableCell>
-                <TableCell>{r.thoi_gian}</TableCell>
-                <TableCell className="whitespace-pre-wrap">{r.noi_dung}</TableCell>
-                <TableCell>{r.quan_so ?? "—"}</TableCell>
-                <TableCell className="whitespace-pre-wrap text-sm">{r.ket_qua}</TableCell>
-                <TableCell className="text-right">
-                  <Button size="icon" variant="ghost" onClick={() => { setEditing(r); setOpen(true); }}><Pencil className="h-4 w-4" /></Button>
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild><Button size="icon" variant="ghost"><Trash2 className="h-4 w-4 text-destructive" /></Button></AlertDialogTrigger>
-                    <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Xoá?</AlertDialogTitle><AlertDialogDescription>Không thể hoàn tác.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Huỷ</AlertDialogCancel><AlertDialogAction onClick={() => remove(r.id)}>Xoá</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
-                  </AlertDialog>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+      {/* Summary Metrics */}
+      <div className="grid gap-4 sm:grid-cols-3">
+        <Card className="bg-gradient-to-br from-primary/10 via-background to-background border-primary/20 shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Tổng hoạt động</CardTitle>
+            <Activity className="h-5 w-5 text-primary" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-extrabold text-foreground">{metrics.totalCount}</div>
+            <p className="text-xs text-muted-foreground mt-1">Hoạt động đã ghi nhận</p>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-gradient-to-br from-blue-500/10 via-background to-background border-blue-500/20 shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Tổng quân số tham gia</CardTitle>
+            <Users className="h-5 w-5 text-blue-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-extrabold text-blue-700">{metrics.totalParticipants} người</div>
+            <p className="text-xs text-muted-foreground mt-1">Lượt cán bộ, chiến sĩ tham gia</p>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-gradient-to-br from-emerald-500/10 via-background to-background border-emerald-500/20 shadow-sm">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Gần nhất</CardTitle>
+            <Clock className="h-5 w-5 text-emerald-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-base font-bold text-emerald-700 truncate">
+              {metrics.latestActivity ? formatTimeRangeVN(metrics.latestActivity, null) : "Chưa có"}
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">Thời gian ghi nhận vừa qua</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Filter and View Switcher Bar */}
+      <Card className="p-4 bg-card border shadow-sm">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap gap-2.5 items-center flex-1 min-w-[280px]">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Tìm nội dung hoạt động, kết quả..."
+                className="pl-9 pr-8 bg-background"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              {search && (
+                <button
+                  onClick={() => setSearch("")}
+                  className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span>Từ ngày:</span>
+              <Input
+                type="date"
+                className="w-[145px] h-9 bg-background text-xs"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+              />
+              <span>Đến:</span>
+              <Input
+                type="date"
+                className="w-[145px] h-9 bg-background text-xs"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+              />
+            </div>
+
+            {hasFilter && (
+              <Button variant="ghost" size="sm" onClick={resetFilters} className="text-muted-foreground hover:text-foreground">
+                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                Đặt lại
+              </Button>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between lg:justify-end gap-3 pt-2 lg:pt-0 border-t lg:border-t-0">
+            <div className="text-xs text-muted-foreground font-medium">
+              Hiển thị <span className="text-foreground font-bold">{filteredRows.length}</span> / {rows.length} hoạt động
+            </div>
+
+            {/* View Mode Switcher */}
+            <div className="flex items-center rounded-lg border bg-muted p-1">
+              <Button
+                variant={viewMode === "cards" ? "secondary" : "ghost"}
+                size="sm"
+                className="h-7 px-2.5 text-xs font-medium"
+                onClick={() => setViewMode("cards")}
+              >
+                <LayoutGrid className="mr-1 h-3.5 w-3.5" />
+                Thẻ sinh động
+              </Button>
+              <Button
+                variant={viewMode === "table" ? "secondary" : "ghost"}
+                size="sm"
+                className="h-7 px-2.5 text-xs font-medium"
+                onClick={() => setViewMode("table")}
+              >
+                <List className="mr-1 h-3.5 w-3.5" />
+                Bảng
+              </Button>
+            </div>
+          </div>
+        </div>
       </Card>
+
+      {/* Content View Modes */}
+      {viewMode === "cards" ? (
+        /* Card Grid View */
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-2">
+          {filteredRows.length === 0 && (
+            <Card className="col-span-full py-12 text-center text-muted-foreground">
+              {hasFilter ? "Không tìm thấy hoạt động phù hợp với bộ lọc" : "Chưa có hoạt động nào được ghi nhận"}
+            </Card>
+          )}
+          {filteredRows.map((r) => (
+            <Card key={r.id} className="group overflow-hidden border transition-all duration-200 hover:border-primary/50 hover:shadow-md flex flex-col justify-between">
+              <CardHeader className="pb-3 bg-gradient-to-r from-primary/5 via-muted/20 to-transparent">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Badge variant="secondary" className="font-bold bg-primary/10 text-primary">
+                      STT {r.stt}
+                    </Badge>
+                    <Badge variant="outline" className="bg-background font-medium text-xs flex items-center gap-1">
+                      <Clock className="h-3 w-3 text-primary shrink-0" />
+                      <span>{formatTimeRangeVN(r.thoi_gian, r.thoi_gian_ket_thuc)}</span>
+                    </Badge>
+                  </div>
+                  <div className="flex items-center gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
+                    <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-primary" onClick={() => handleOpenModal(r)}>
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button size="icon" variant="ghost" className="h-7 w-7 text-muted-foreground hover:text-destructive">
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Xoá hoạt động này?</AlertDialogTitle>
+                          <AlertDialogDescription>Không thể hoàn tác hành động này.</AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Huỷ</AlertDialogCancel>
+                          <AlertDialogAction onClick={() => remove(r.id)}>Xoá</AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  </div>
+                </div>
+              </CardHeader>
+
+              <CardContent className="space-y-3 pt-3 flex-1 flex flex-col justify-between">
+                <div>
+                  <h4 className="font-bold text-base text-foreground leading-snug">
+                    {r.noi_dung}
+                  </h4>
+                  {r.quan_so && (
+                    <div className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-md bg-blue-500/10 text-blue-700 text-xs font-semibold">
+                      <Users className="h-3.5 w-3.5" />
+                      <span>Quân số tham gia: {r.quan_so} cán bộ, chiến sĩ</span>
+                    </div>
+                  )}
+                </div>
+
+                {r.ket_qua && (
+                  <div className="mt-3 rounded-md bg-emerald-500/10 p-3 border border-emerald-500/20 text-xs text-emerald-950">
+                    <div className="flex items-center gap-1.5 font-bold text-emerald-700 mb-1">
+                      <CheckCircle2 className="h-4 w-4" />
+                      <span>Kết quả & Đánh giá:</span>
+                    </div>
+                    <p className="leading-relaxed whitespace-pre-wrap">{r.ket_qua}</p>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      ) : (
+        /* Table View */
+        <Card className="overflow-hidden shadow-sm border">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader className="bg-muted/50">
+                <TableRow>
+                  <TableHead className="w-16 text-center font-bold">STT</TableHead>
+                  <TableHead className="min-w-[220px] font-bold">Thời gian diễn ra</TableHead>
+                  <TableHead className="font-bold">Nội dung hoạt động</TableHead>
+                  <TableHead className="w-28 font-bold">Quân số</TableHead>
+                  <TableHead className="font-bold">Kết quả</TableHead>
+                  <TableHead className="w-24 text-right font-bold">Thao tác</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredRows.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={6} className="py-12 text-center text-muted-foreground">
+                      {hasFilter ? "Không tìm thấy hoạt động phù hợp với bộ lọc" : "Chưa có dữ liệu"}
+                    </TableCell>
+                  </TableRow>
+                )}
+                {filteredRows.map((r) => (
+                  <TableRow key={r.id} className="hover:bg-muted/40 transition-colors">
+                    <TableCell className="text-center font-bold text-muted-foreground">{r.stt}</TableCell>
+                    <TableCell className="font-medium text-foreground">
+                      <div className="flex items-center gap-1.5">
+                        <Clock className="h-3.5 w-3.5 text-primary shrink-0" />
+                        <span className="text-xs font-semibold">{formatTimeRangeVN(r.thoi_gian, r.thoi_gian_ket_thuc)}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="whitespace-pre-wrap font-medium">{r.noi_dung}</TableCell>
+                    <TableCell>
+                      {r.quan_so ? (
+                        <Badge variant="outline" className="bg-blue-500/10 text-blue-700 border-blue-200">
+                          {r.quan_so} người
+                        </Badge>
+                      ) : "—"}
+                    </TableCell>
+                    <TableCell className="whitespace-pre-wrap text-sm text-muted-foreground">{r.ket_qua || "—"}</TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex items-center justify-end gap-1">
+                        <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:text-primary" onClick={() => handleOpenModal(r)}>
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:text-destructive">
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>Xoá hoạt động?</AlertDialogTitle>
+                              <AlertDialogDescription>Không thể hoàn tác.</AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>Huỷ</AlertDialogCancel>
+                              <AlertDialogAction onClick={() => remove(r.id)}>Xoá</AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </Card>
+      )}
     </div>
   );
 }

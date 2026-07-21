@@ -1,8 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { BookOpen, Package, ArrowLeftRight, Activity, Newspaper, Radio } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { BookOpen, Package, ArrowLeftRight, Activity, Newspaper, Radio, Database, Loader2 } from "lucide-react";
+import { useState } from "react";
+import { seedSampleData } from "@/lib/seedData";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
@@ -18,6 +22,9 @@ const stats = [
 ] as const;
 
 function Dashboard() {
+  const qc = useQueryClient();
+  const [seeding, setSeeding] = useState(false);
+
   const { data } = useQuery({
     queryKey: ["dashboard-counts"],
     queryFn: async () => {
@@ -32,12 +39,41 @@ function Dashboard() {
     },
   });
 
+  async function handleImportSeed() {
+    setSeeding(true);
+    try {
+      await seedSampleData();
+      toast.success("Import dữ liệu mẫu thành công cho tất cả các mục!");
+      qc.invalidateQueries();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Không thể import dữ liệu mẫu");
+    } finally {
+      setSeeding(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold">Tổng quan</h2>
-        <p className="text-sm text-muted-foreground">Chào mừng bạn quay lại Phòng Hồ Chí Minh.</p>
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <h2 className="text-2xl font-bold">Tổng quan</h2>
+          <p className="text-sm text-muted-foreground">Chào mừng bạn quay lại Phòng Hồ Chí Minh.</p>
+        </div>
+        <Button onClick={handleImportSeed} disabled={seeding} variant="outline" className="shadow-sm">
+          {seeding ? (
+            <>
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              Đang import dữ liệu mẫu…
+            </>
+          ) : (
+            <>
+              <Database className="mr-2 h-4 w-4 text-primary" />
+              Import dữ liệu mẫu
+            </>
+          )}
+        </Button>
       </div>
+
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {stats.map((s) => (
           <Link key={s.key} to={s.to}>

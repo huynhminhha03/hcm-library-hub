@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogT
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, FileDown } from "lucide-react";
+import { Plus, Pencil, Trash2, FileDown, Search, X, RotateCcw } from "lucide-react";
 import { exportToExcel } from "@/lib/excel";
 import { createFileRoute } from "@tanstack/react-router";
 
@@ -21,6 +21,9 @@ function BaoPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Partial<B> | null>(null);
 
+  // Filter state
+  const [search, setSearch] = useState("");
+
   const { data: rows = [] } = useQuery({
     queryKey: ["bao"],
     queryFn: async () => {
@@ -29,6 +32,14 @@ function BaoPage() {
       return data as B[];
     },
   });
+
+  const filteredRows = useMemo(() => {
+    return rows.filter((r) => {
+      const q = search.trim().toLowerCase();
+      if (!q) return true;
+      return r.ten_bao.toLowerCase().includes(q) || String(r.stt).includes(q);
+    });
+  }, [rows, search]);
 
   async function save() {
     if (!editing?.ten_bao) return toast.error("Nhập tên báo");
@@ -44,6 +55,7 @@ function BaoPage() {
     setOpen(false); setEditing(null);
     qc.invalidateQueries({ queryKey: ["bao"] });
   }
+
   async function remove(id: string) {
     const { error } = await supabase.from("bao").delete().eq("id", id);
     if (error) return toast.error(error.message);
@@ -53,13 +65,13 @@ function BaoPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
           <h2 className="text-2xl font-bold">Quản lý tên báo</h2>
           <p className="text-sm text-muted-foreground">Danh mục các đầu báo được phòng theo dõi</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={() => exportToExcel(rows.map((r) => ({ STT: r.stt, "Tên báo": r.ten_bao })), "danh-muc-bao")}><FileDown className="mr-2 h-4 w-4" />Xuất Excel</Button>
+          <Button variant="outline" onClick={() => exportToExcel(filteredRows.map((r) => ({ STT: r.stt, "Tên báo": r.ten_bao })), "danh-muc-bao")}><FileDown className="mr-2 h-4 w-4" />Xuất Excel</Button>
           <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) setEditing(null); }}>
             <DialogTrigger asChild><Button onClick={() => setEditing({})}><Plus className="mr-2 h-4 w-4" />Thêm báo</Button></DialogTrigger>
             <DialogContent>
@@ -71,12 +83,48 @@ function BaoPage() {
         </div>
       </div>
 
-      <Card>
+      {/* Filter Bar */}
+      <Card className="p-4 space-y-3 bg-muted/40">
+        <div className="flex flex-wrap gap-3 items-center justify-between">
+          <div className="flex flex-wrap gap-2 items-center flex-1 min-w-[280px]">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Tìm kiếm tên báo..."
+                className="pl-9 pr-8 bg-background"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              {search && (
+                <button
+                  onClick={() => setSearch("")}
+                  className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            {search && (
+              <Button variant="ghost" size="sm" onClick={() => setSearch("")} className="text-muted-foreground hover:text-foreground">
+                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                Đặt lại
+              </Button>
+            )}
+          </div>
+
+          <div className="text-xs text-muted-foreground font-medium">
+            Hiển thị <span className="text-foreground font-bold">{filteredRows.length}</span> / {rows.length} đầu báo
+          </div>
+        </div>
+      </Card>
+
+      <Card className="overflow-hidden">
         <Table>
           <TableHeader><TableRow><TableHead className="w-20">STT</TableHead><TableHead>Tên báo</TableHead><TableHead className="w-24 text-right">Thao tác</TableHead></TableRow></TableHeader>
           <TableBody>
-            {rows.length === 0 && <TableRow><TableCell colSpan={3} className="py-8 text-center text-muted-foreground">Chưa có dữ liệu</TableCell></TableRow>}
-            {rows.map((r) => (
+            {filteredRows.length === 0 && <TableRow><TableCell colSpan={3} className="py-8 text-center text-muted-foreground">{search ? "Không tìm thấy báo phù hợp" : "Chưa có dữ liệu"}</TableCell></TableRow>}
+            {filteredRows.map((r) => (
               <TableRow key={r.id}>
                 <TableCell>{r.stt}</TableCell>
                 <TableCell className="font-medium">{r.ten_bao}</TableCell>
