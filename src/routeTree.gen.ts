@@ -12,7 +12,14 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AuthenticatedVatTuRouteImport } from './routes/_authenticated/vat-tu'
+import { Route as AuthenticatedSachRouteImport } from './routes/_authenticated/sach'
+import { Route as AuthenticatedPhatThanhRouteImport } from './routes/_authenticated/phat-thanh'
+import { Route as AuthenticatedMuonTraRouteImport } from './routes/_authenticated/muon-tra'
+import { Route as AuthenticatedHoatDongRouteImport } from './routes/_authenticated/hoat-dong'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
+import { Route as AuthenticatedCapPhatBaoRouteImport } from './routes/_authenticated/cap-phat-bao'
+import { Route as AuthenticatedBaoRouteImport } from './routes/_authenticated/bao'
 
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
@@ -28,40 +35,123 @@ const IndexRoute = IndexRouteImport.update({
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedVatTuRoute = AuthenticatedVatTuRouteImport.update({
+  id: '/vat-tu',
+  path: '/vat-tu',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedSachRoute = AuthenticatedSachRouteImport.update({
+  id: '/sach',
+  path: '/sach',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPhatThanhRoute = AuthenticatedPhatThanhRouteImport.update({
+  id: '/phat-thanh',
+  path: '/phat-thanh',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedMuonTraRoute = AuthenticatedMuonTraRouteImport.update({
+  id: '/muon-tra',
+  path: '/muon-tra',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedHoatDongRoute = AuthenticatedHoatDongRouteImport.update({
+  id: '/hoat-dong',
+  path: '/hoat-dong',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedDashboardRoute = AuthenticatedDashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedCapPhatBaoRoute = AuthenticatedCapPhatBaoRouteImport.update({
+  id: '/cap-phat-bao',
+  path: '/cap-phat-bao',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedBaoRoute = AuthenticatedBaoRouteImport.update({
+  id: '/bao',
+  path: '/bao',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/bao': typeof AuthenticatedBaoRoute
+  '/cap-phat-bao': typeof AuthenticatedCapPhatBaoRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
+  '/hoat-dong': typeof AuthenticatedHoatDongRoute
+  '/muon-tra': typeof AuthenticatedMuonTraRoute
+  '/phat-thanh': typeof AuthenticatedPhatThanhRoute
+  '/sach': typeof AuthenticatedSachRoute
+  '/vat-tu': typeof AuthenticatedVatTuRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/bao': typeof AuthenticatedBaoRoute
+  '/cap-phat-bao': typeof AuthenticatedCapPhatBaoRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
+  '/hoat-dong': typeof AuthenticatedHoatDongRoute
+  '/muon-tra': typeof AuthenticatedMuonTraRoute
+  '/phat-thanh': typeof AuthenticatedPhatThanhRoute
+  '/sach': typeof AuthenticatedSachRoute
+  '/vat-tu': typeof AuthenticatedVatTuRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
+  '/_authenticated/bao': typeof AuthenticatedBaoRoute
+  '/_authenticated/cap-phat-bao': typeof AuthenticatedCapPhatBaoRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
+  '/_authenticated/hoat-dong': typeof AuthenticatedHoatDongRoute
+  '/_authenticated/muon-tra': typeof AuthenticatedMuonTraRoute
+  '/_authenticated/phat-thanh': typeof AuthenticatedPhatThanhRoute
+  '/_authenticated/sach': typeof AuthenticatedSachRoute
+  '/_authenticated/vat-tu': typeof AuthenticatedVatTuRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/auth' | '/dashboard'
+  fullPaths:
+    | '/'
+    | '/auth'
+    | '/bao'
+    | '/cap-phat-bao'
+    | '/dashboard'
+    | '/hoat-dong'
+    | '/muon-tra'
+    | '/phat-thanh'
+    | '/sach'
+    | '/vat-tu'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/auth' | '/dashboard'
+  to:
+    | '/'
+    | '/auth'
+    | '/bao'
+    | '/cap-phat-bao'
+    | '/dashboard'
+    | '/hoat-dong'
+    | '/muon-tra'
+    | '/phat-thanh'
+    | '/sach'
+    | '/vat-tu'
   id:
     | '__root__'
     | '/'
     | '/_authenticated'
     | '/auth'
+    | '/_authenticated/bao'
+    | '/_authenticated/cap-phat-bao'
     | '/_authenticated/dashboard'
+    | '/_authenticated/hoat-dong'
+    | '/_authenticated/muon-tra'
+    | '/_authenticated/phat-thanh'
+    | '/_authenticated/sach'
+    | '/_authenticated/vat-tu'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -93,6 +183,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/vat-tu': {
+      id: '/_authenticated/vat-tu'
+      path: '/vat-tu'
+      fullPath: '/vat-tu'
+      preLoaderRoute: typeof AuthenticatedVatTuRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/sach': {
+      id: '/_authenticated/sach'
+      path: '/sach'
+      fullPath: '/sach'
+      preLoaderRoute: typeof AuthenticatedSachRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/phat-thanh': {
+      id: '/_authenticated/phat-thanh'
+      path: '/phat-thanh'
+      fullPath: '/phat-thanh'
+      preLoaderRoute: typeof AuthenticatedPhatThanhRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/muon-tra': {
+      id: '/_authenticated/muon-tra'
+      path: '/muon-tra'
+      fullPath: '/muon-tra'
+      preLoaderRoute: typeof AuthenticatedMuonTraRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/hoat-dong': {
+      id: '/_authenticated/hoat-dong'
+      path: '/hoat-dong'
+      fullPath: '/hoat-dong'
+      preLoaderRoute: typeof AuthenticatedHoatDongRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/dashboard': {
       id: '/_authenticated/dashboard'
       path: '/dashboard'
@@ -100,15 +225,43 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedDashboardRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/cap-phat-bao': {
+      id: '/_authenticated/cap-phat-bao'
+      path: '/cap-phat-bao'
+      fullPath: '/cap-phat-bao'
+      preLoaderRoute: typeof AuthenticatedCapPhatBaoRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/bao': {
+      id: '/_authenticated/bao'
+      path: '/bao'
+      fullPath: '/bao'
+      preLoaderRoute: typeof AuthenticatedBaoRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
   }
 }
 
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedBaoRoute: typeof AuthenticatedBaoRoute
+  AuthenticatedCapPhatBaoRoute: typeof AuthenticatedCapPhatBaoRoute
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
+  AuthenticatedHoatDongRoute: typeof AuthenticatedHoatDongRoute
+  AuthenticatedMuonTraRoute: typeof AuthenticatedMuonTraRoute
+  AuthenticatedPhatThanhRoute: typeof AuthenticatedPhatThanhRoute
+  AuthenticatedSachRoute: typeof AuthenticatedSachRoute
+  AuthenticatedVatTuRoute: typeof AuthenticatedVatTuRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedBaoRoute: AuthenticatedBaoRoute,
+  AuthenticatedCapPhatBaoRoute: AuthenticatedCapPhatBaoRoute,
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
+  AuthenticatedHoatDongRoute: AuthenticatedHoatDongRoute,
+  AuthenticatedMuonTraRoute: AuthenticatedMuonTraRoute,
+  AuthenticatedPhatThanhRoute: AuthenticatedPhatThanhRoute,
+  AuthenticatedSachRoute: AuthenticatedSachRoute,
+  AuthenticatedVatTuRoute: AuthenticatedVatTuRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =
