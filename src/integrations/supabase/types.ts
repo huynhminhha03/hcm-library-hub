@@ -14,7 +14,281 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      bao: {
+        Row: {
+          created_at: string
+          id: string
+          stt: number
+          ten_bao: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          stt: number
+          ten_bao: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          stt?: number
+          ten_bao?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      books: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          ghi_chu: string | null
+          id: string
+          ngay_vao_so: string
+          so_luong_kho: string | null
+          so_luong_trang: number | null
+          stt: number
+          tac_gia: string
+          ten_sach: string
+          tien: number | null
+          updated_at: string
+          xuat_ban_nam: number | null
+          xuat_ban_noi: string | null
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          ghi_chu?: string | null
+          id?: string
+          ngay_vao_so?: string
+          so_luong_kho?: string | null
+          so_luong_trang?: number | null
+          stt: number
+          tac_gia?: string
+          ten_sach: string
+          tien?: number | null
+          updated_at?: string
+          xuat_ban_nam?: number | null
+          xuat_ban_noi?: string | null
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          ghi_chu?: string | null
+          id?: string
+          ngay_vao_so?: string
+          so_luong_kho?: string | null
+          so_luong_trang?: number | null
+          stt?: number
+          tac_gia?: string
+          ten_sach?: string
+          tien?: number | null
+          updated_at?: string
+          xuat_ban_nam?: number | null
+          xuat_ban_noi?: string | null
+        }
+        Relationships: []
+      }
+      cap_phat_bao: {
+        Row: {
+          bao_id: string | null
+          created_at: string
+          don_vi: string
+          id: string
+          ngay_dang_ky: string
+          ten_bao: string
+          updated_at: string
+        }
+        Insert: {
+          bao_id?: string | null
+          created_at?: string
+          don_vi: string
+          id?: string
+          ngay_dang_ky?: string
+          ten_bao: string
+          updated_at?: string
+        }
+        Update: {
+          bao_id?: string | null
+          created_at?: string
+          don_vi?: string
+          id?: string
+          ngay_dang_ky?: string
+          ten_bao?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cap_phat_bao_bao_id_fkey"
+            columns: ["bao_id"]
+            isOneToOne: false
+            referencedRelation: "bao"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      hoat_dong: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          id: string
+          ket_qua: string | null
+          noi_dung: string
+          quan_so: number | null
+          stt: number
+          thoi_gian: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          ket_qua?: string | null
+          noi_dung: string
+          quan_so?: number | null
+          stt: number
+          thoi_gian?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          ket_qua?: string | null
+          noi_dung?: string
+          quan_so?: number | null
+          stt?: number
+          thoi_gian?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      muon_tra: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          ghi_chu: string | null
+          ho_ten: string
+          id: string
+          ky_ten: string | null
+          stt: number
+          ten_sach: string
+          thoi_gian_muon: string | null
+          thoi_gian_tra: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          ghi_chu?: string | null
+          ho_ten: string
+          id?: string
+          ky_ten?: string | null
+          stt: number
+          ten_sach: string
+          thoi_gian_muon?: string | null
+          thoi_gian_tra?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          ghi_chu?: string | null
+          ho_ten?: string
+          id?: string
+          ky_ten?: string | null
+          stt?: number
+          ten_sach?: string
+          thoi_gian_muon?: string | null
+          thoi_gian_tra?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      phat_thanh: {
+        Row: {
+          cloudinary_public_id: string | null
+          created_at: string
+          created_by: string | null
+          file_name: string | null
+          file_url: string
+          ghi_chu: string | null
+          id: string
+          nam: number
+          thang: number
+          tieu_de: string
+          tuan: number
+        }
+        Insert: {
+          cloudinary_public_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          file_name?: string | null
+          file_url: string
+          ghi_chu?: string | null
+          id?: string
+          nam: number
+          thang: number
+          tieu_de: string
+          tuan: number
+        }
+        Update: {
+          cloudinary_public_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          file_name?: string | null
+          file_url?: string
+          ghi_chu?: string | null
+          id?: string
+          nam?: number
+          thang?: number
+          tieu_de?: string
+          tuan?: number
+        }
+        Relationships: []
+      }
+      vat_tu: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          ghi_chu: string | null
+          id: string
+          nam_nhan: number | null
+          nien_han: number | null
+          so_luong: number
+          stt: number
+          ten_vat_tu: string
+          tinh_trang: number
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          ghi_chu?: string | null
+          id?: string
+          nam_nhan?: number | null
+          nien_han?: number | null
+          so_luong?: number
+          stt: number
+          ten_vat_tu: string
+          tinh_trang?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          ghi_chu?: string | null
+          id?: string
+          nam_nhan?: number | null
+          nien_han?: number | null
+          so_luong?: number
+          stt?: number
+          ten_vat_tu?: string
+          tinh_trang?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
