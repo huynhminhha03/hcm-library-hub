@@ -26,10 +26,10 @@ export async function uploadAudioToCloudinary(file: File): Promise<{
   const fd = new FormData();
   fd.append("file", file);
   fd.append("upload_preset", uploadPreset);
-  const res = await fetch(
-    `https://api.cloudinary.com/v1_1/${cloudName}/video/upload`,
-    { method: "POST", body: fd },
-  );
+  const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/video/upload`, {
+    method: "POST",
+    body: fd,
+  });
   if (!res.ok) {
     const t = await res.text();
     throw new Error(`Upload thất bại: ${t}`);

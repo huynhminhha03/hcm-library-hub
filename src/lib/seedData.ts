@@ -1,4 +1,4 @@
-import { supabase } from "@/integrations/supabase/client";
+import { db } from "@/lib/db";
 
 export async function seedSampleData() {
   try {
@@ -22,15 +22,13 @@ export async function seedSampleData() {
       { stt: 16, ten_bao: "Tạp chí Da cam Việt Nam" },
     ];
 
-    const { data: insertedBao, error: errBao } = await supabase
-      .from("bao")
-      .upsert(sampleBao as never[], { onConflict: "stt" })
-      .select();
+    const { error: errBao } = await db.from("bao").upsert(sampleBao, { onConflict: "stt" });
 
     if (errBao) console.error("Lỗi seed báo:", errBao);
 
     // Get inserted bao list for mapping ID
-    const { data: baoList } = await supabase.from("bao").select("id, ten_bao");
+    const { data: rawBaoList } = await db.from("bao").select("id, ten_bao");
+    const baoList = (rawBaoList || []) as { id: string; ten_bao: string }[];
 
     // 2. Seed Cap Phat Bao
     const sampleCapPhatBao = [
@@ -38,37 +36,46 @@ export async function seedSampleData() {
         ten_bao: "Báo Nhân Dân",
         don_vi: "Đại đội 1 - Tiểu đoàn 1",
         ngay_dang_ky: "2024-07-01",
-        bao_id: baoList?.find((b) => b.ten_bao.includes("Nhân Dân"))?.id || null,
+        bao_id:
+          baoList?.find((b: { id: string; ten_bao: string }) => b.ten_bao.includes("Nhân Dân"))
+            ?.id || null,
       },
       {
         ten_bao: "Báo Quân đội Nhân dân",
         don_vi: "Đại đội 2 - Tiểu đoàn 1",
         ngay_dang_ky: "2024-07-01",
-        bao_id: baoList?.find((b) => b.ten_bao.includes("Quân đội"))?.id || null,
+        bao_id:
+          baoList?.find((b: { id: string; ten_bao: string }) => b.ten_bao.includes("Quân đội"))
+            ?.id || null,
       },
       {
         ten_bao: "Tạp chí Văn nghệ Quân đội",
         don_vi: "Chi đoàn Cơ quan",
         ngay_dang_ky: "2024-07-02",
-        bao_id: baoList?.find((b) => b.ten_bao.includes("Văn nghệ Quân đội"))?.id || null,
+        bao_id:
+          baoList?.find((b: { id: string; ten_bao: string }) =>
+            b.ten_bao.includes("Văn nghệ Quân đội"),
+          )?.id || null,
       },
       {
         ten_bao: "Tạp chí Cộng sản",
         don_vi: "Ban CHQS Đơn vị",
         ngay_dang_ky: "2024-07-05",
-        bao_id: baoList?.find((b) => b.ten_bao.includes("Cộng sản"))?.id || null,
+        bao_id:
+          baoList?.find((b: { id: string; ten_bao: string }) => b.ten_bao.includes("Cộng sản"))
+            ?.id || null,
       },
       {
         ten_bao: "Nguyệt san Sự kiện & Nhân chứng",
         don_vi: "Đại đội 3 - Tiểu đoàn 1",
         ngay_dang_ky: "2024-07-08",
-        bao_id: baoList?.find((b) => b.ten_bao.includes("Sự kiện"))?.id || null,
+        bao_id:
+          baoList?.find((b: { id: string; ten_bao: string }) => b.ten_bao.includes("Sự kiện"))
+            ?.id || null,
       },
     ];
 
-    const { error: errCapPhat } = await supabase
-      .from("cap_phat_bao")
-      .insert(sampleCapPhatBao as never[]);
+    const { error: errCapPhat } = await db.from("cap_phat_bao").insert(sampleCapPhatBao);
     if (errCapPhat) console.error("Lỗi seed cấp phát báo:", errCapPhat);
 
     // 3. Seed Books (Đăng ký sách)
@@ -135,9 +142,7 @@ export async function seedSampleData() {
       },
     ];
 
-    const { error: errBooks } = await supabase
-      .from("books")
-      .upsert(sampleBooks as never[], { onConflict: "stt" });
+    const { error: errBooks } = await db.from("books").upsert(sampleBooks, { onConflict: "stt" });
     if (errBooks) console.error("Lỗi seed sách:", errBooks);
 
     // 4. Seed Vat Tu (Vật tư)
@@ -145,53 +150,79 @@ export async function seedSampleData() {
       {
         stt: 1,
         ten_vat_tu: "Tượng Bác Hồ bằng đồng",
+        so_the_tai_san: "TS-2022-001",
         tinh_trang: 1,
         so_luong: 1,
         nam_nhan: 2022,
         nien_han: 20,
+        don_vi_nhan: "c1",
+        lich_su_cap_phat: [
+          { don_vi: "c1", ngay_thay_doi: "15/01/2022 08:00" },
+        ],
         ghi_chu: "Đặt tại vị trí trang trọng giữa Phòng Hồ Chí Minh",
       },
       {
         stt: 2,
         ten_vat_tu: "Tủ sách gỗ gụ 4 cánh kính",
+        so_the_tai_san: "TS-2021-008",
         tinh_trang: 2,
         so_luong: 2,
         nam_nhan: 2021,
         nien_han: 15,
+        don_vi_nhan: "c3",
+        lich_su_cap_phat: [
+          { don_vi: "c2", ngay_thay_doi: "10/02/2021 09:00" },
+          { don_vi: "c3", ngay_thay_doi: "15/05/2024 14:30" },
+        ],
         ghi_chu: "Đựng tài liệu và sách lịch sử",
       },
       {
         stt: 3,
         ten_vat_tu: "Bộ bàn ghế đọc sách (1 bàn 6 ghế)",
+        so_the_tai_san: null,
         tinh_trang: 2,
         so_luong: 3,
         nam_nhan: 2023,
         nien_han: 10,
+        don_vi_nhan: "c2",
+        lich_su_cap_phat: [
+          { don_vi: "c2", ngay_thay_doi: "01/03/2023 10:00" },
+        ],
         ghi_chu: "Phục vụ cán bộ chiến sĩ đọc sách, học tập",
       },
       {
         stt: 4,
         ten_vat_tu: "Tivi Samsung 65 inch trình chiếu tư liệu",
+        so_the_tai_san: "TS-2023-045",
         tinh_trang: 1,
         so_luong: 1,
         nam_nhan: 2023,
         nien_han: 8,
+        don_vi_nhan: "c3",
+        lich_su_cap_phat: [
+          { don_vi: "c1", ngay_thay_doi: "10/01/2023 08:30" },
+          { don_vi: "c2", ngay_thay_doi: "12/08/2024 10:15" },
+          { don_vi: "c3", ngay_thay_doi: "20/01/2026 16:00" },
+        ],
         ghi_chu: "Trình chiếu video truyền thống và tin tức",
       },
       {
         stt: 5,
         ten_vat_tu: "Hệ thống loa phát thanh âm thanh nội bộ",
+        so_the_tai_san: "TS-2020-012",
         tinh_trang: 3,
         so_luong: 1,
         nam_nhan: 2020,
         nien_han: 5,
+        don_vi_nhan: "c1",
+        lich_su_cap_phat: [
+          { don_vi: "c1", ngay_thay_doi: "05/05/2020 07:30" },
+        ],
         ghi_chu: "Phát thanh tin tức buổi sáng và buổi chiều",
       },
     ];
 
-    const { error: errVatTu } = await supabase
-      .from("vat_tu")
-      .upsert(sampleVatTu as never[], { onConflict: "stt" });
+    const { error: errVatTu } = await db.from("vat_tu").upsert(sampleVatTu, { onConflict: "stt" });
     if (errVatTu) console.error("Lỗi seed vật tư:", errVatTu);
 
     // 5. Seed Muon Tra (Mượn trả sách)
@@ -234,9 +265,9 @@ export async function seedSampleData() {
       },
     ];
 
-    const { error: errMuonTra } = await supabase
+    const { error: errMuonTra } = await db
       .from("muon_tra")
-      .upsert(sampleMuonTra as never[], { onConflict: "stt" });
+      .upsert(sampleMuonTra, { onConflict: "stt" });
     if (errMuonTra) console.error("Lỗi seed mượn trả:", errMuonTra);
 
     // 6. Seed Hoat Dong (Hoạt động phòng)
@@ -244,29 +275,35 @@ export async function seedSampleData() {
       {
         stt: 1,
         thoi_gian: "2024-05-19",
-        noi_dung: "Tổ chức sinh hoạt chuyên đề kỷ niệm 134 năm Ngày sinh Chủ tịch Hồ Chí Minh (19/5/1890 - 19/5/2024)",
+        noi_dung:
+          "Tổ chức sinh hoạt chuyên đề kỷ niệm 134 năm Ngày sinh Chủ tịch Hồ Chí Minh (19/5/1890 - 19/5/2024)",
         quan_so: 45,
-        ket_qua: "100% cán bộ, chiến sĩ tham gia đầy đủ, lắng nghe báo cáo chuyên đề và xem phim tư liệu. Đạt loại Giỏi.",
+        ket_qua:
+          "100% cán bộ, chiến sĩ tham gia đầy đủ, lắng nghe báo cáo chuyên đề và xem phim tư liệu. Đạt loại Giỏi.",
       },
       {
         stt: 2,
         thoi_gian: "2024-06-05",
-        noi_dung: "Tọa đàm thanh niên 'Học tập và làm theo tư tưởng, đạo đức, phong cách Hồ Chí Minh'",
+        noi_dung:
+          "Tọa đàm thanh niên 'Học tập và làm theo tư tưởng, đạo đức, phong cách Hồ Chí Minh'",
         quan_so: 38,
-        ket_qua: "Có 8 ý kiến phát biểu chất lượng, trao đổi sôi nổi. Đơn vị biểu dương 3 cá nhân tiêu biểu.",
+        ket_qua:
+          "Có 8 ý kiến phát biểu chất lượng, trao đổi sôi nổi. Đơn vị biểu dương 3 cá nhân tiêu biểu.",
       },
       {
         stt: 3,
         thoi_gian: "2024-07-10",
-        noi_dung: "Kiểm tra, rà soát và vệ sinh bảo quản hệ thống vật tư, sách báo Phòng Hồ Chí Minh",
+        noi_dung:
+          "Kiểm tra, rà soát và vệ sinh bảo quản hệ thống vật tư, sách báo Phòng Hồ Chí Minh",
         quan_so: 12,
-        ket_qua: "Hoàn thành phân loại 150 đầu sách, lau chùi bảo quản tủ sách và thiết bị âm thanh.",
+        ket_qua:
+          "Hoàn thành phân loại 150 đầu sách, lau chùi bảo quản tủ sách và thiết bị âm thanh.",
       },
     ];
 
-    const { error: errHoatDong } = await supabase
+    const { error: errHoatDong } = await db
       .from("hoat_dong")
-      .upsert(sampleHoatDong as never[], { onConflict: "stt" });
+      .upsert(sampleHoatDong, { onConflict: "stt" });
     if (errHoatDong) console.error("Lỗi seed hoạt động:", errHoatDong);
 
     // 7. Seed Phat Thanh (Phát thanh nội bộ)
@@ -303,9 +340,7 @@ export async function seedSampleData() {
       },
     ];
 
-    const { error: errPhatThanh } = await supabase
-      .from("phat_thanh")
-      .insert(samplePhatThanh as never[]);
+    const { error: errPhatThanh } = await db.from("phat_thanh").insert(samplePhatThanh);
     if (errPhatThanh) console.error("Lỗi seed phát thanh:", errPhatThanh);
 
     return true;

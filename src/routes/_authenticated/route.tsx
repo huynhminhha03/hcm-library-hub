@@ -1,24 +1,37 @@
-import { createFileRoute, Outlet, redirect, Link, useRouterState, useNavigate } from "@tanstack/react-router";
-import { supabase } from "@/integrations/supabase/client";
+import { useState, useEffect } from "react";
+import { createFileRoute, Outlet, Link, useRouterState } from "@tanstack/react-router";
 import {
-  Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
-  SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarTrigger,
-  SidebarHeader, SidebarFooter, useSidebar,
+  Sidebar,
+  SidebarContent,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarTrigger,
+  SidebarHeader,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
 import {
-  BookOpen, Package, ArrowLeftRight, Activity, Newspaper, Send, Radio,
-  LogOut, LayoutDashboard, BookMarked,
+  BookOpen,
+  Package,
+  ArrowLeftRight,
+  Activity,
+  Newspaper,
+  Send,
+  Radio,
+  LayoutDashboard,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
-import { toast } from "sonner";
+
+import logoImg from "../../../assets/images/logo.png";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
-  beforeLoad: async () => {
-    const { data, error } = await supabase.auth.getUser();
-    if (error || !data.user) throw redirect({ to: "/auth" });
-    return { user: data.user };
-  },
   component: Layout,
 });
 
@@ -33,29 +46,65 @@ const items = [
   { title: "Phát thanh nội bộ", url: "/phat-thanh", icon: Radio },
 ];
 
+function FullscreenToggle() {
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(!!document.fullscreenElement);
+    };
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    return () => document.removeEventListener("fullscreenchange", handleFullscreenChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen();
+        }
+      }
+    } catch (err) {
+      console.error("Lỗi bật/tắt toàn màn hình:", err);
+    }
+  };
+
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      onClick={toggleFullscreen}
+      className="ml-auto gap-2 text-xs font-medium border-muted-foreground/20 hover:bg-accent"
+      title={isFullscreen ? "Thoát toàn màn hình (Esc)" : "Chuyển sang toàn màn hình (F11)"}
+    >
+      {isFullscreen ? <Minimize2 className="h-4 w-4 text-primary" /> : <Maximize2 className="h-4 w-4 text-primary" />}
+      <span className="hidden sm:inline">{isFullscreen ? "Thoát toàn màn hình" : "Toàn màn hình"}</span>
+    </Button>
+  );
+}
+
 function AppSidebar() {
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const navigate = useNavigate();
   const { state } = useSidebar();
   const collapsed = state === "collapsed";
-
-  async function logout() {
-    await supabase.auth.signOut();
-    toast.success("Đã đăng xuất");
-    navigate({ to: "/auth", replace: true });
-  }
 
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader className="border-b border-sidebar-border">
-        <div className="flex items-center gap-2 px-2 py-2">
-          <div className="flex h-9 w-9 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground">
-            <BookMarked className="h-5 w-5" />
+        <div className="flex items-center gap-2.5 px-2 py-2">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-background p-1 border shadow-xs">
+            <img src={logoImg} alt="Logo Phòng Hồ Chí Minh" className="h-full w-full object-contain" />
           </div>
           {!collapsed && (
-            <div className="flex flex-col">
-              <span className="text-sm font-bold text-sidebar-foreground">Phòng Hồ Chí Minh</span>
-              <span className="text-[10px] text-sidebar-foreground/60">Quản lý nội bộ</span>
+            <div className="flex flex-col min-w-0">
+              <span className="text-sm font-bold text-sidebar-foreground truncate">
+                Phòng Hồ Chí Minh
+              </span>
+              <span className="text-[10px] text-sidebar-foreground/60 truncate">
+                Hệ thống Quản lý
+              </span>
             </div>
           )}
         </div>
@@ -79,12 +128,6 @@ function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="border-t border-sidebar-border">
-        <Button variant="ghost" size="sm" onClick={logout} className="justify-start text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
-          <LogOut className="h-4 w-4" />
-          {!collapsed && <span>Đăng xuất</span>}
-        </Button>
-      </SidebarFooter>
     </Sidebar>
   );
 }
@@ -97,7 +140,11 @@ function Layout() {
         <div className="flex flex-1 flex-col">
           <header className="sticky top-0 z-10 flex h-14 items-center gap-3 border-b bg-background/95 px-4 backdrop-blur">
             <SidebarTrigger />
-            <h1 className="text-sm font-medium text-muted-foreground">Hệ thống quản lý Phòng Hồ Chí Minh</h1>
+            <img src={logoImg} alt="Logo" className="h-7 w-7 object-contain" />
+            <h1 className="text-sm font-semibold text-foreground">
+              Hệ thống quản lý Phòng Hồ Chí Minh
+            </h1>
+            <FullscreenToggle />
           </header>
           <main className="flex-1 p-6">
             <Outlet />

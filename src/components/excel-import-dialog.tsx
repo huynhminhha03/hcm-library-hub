@@ -1,0 +1,328 @@
+import { useState, useRef } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { toast } from "sonner";
+import { FileUp, Download, Upload, Loader2, CheckCircle2, AlertCircle, FileSpreadsheet } from "lucide-react";
+import { readExcelFile, downloadExcelTemplate, normalizeHeader } from "@/lib/excel";
+
+export interface ColumnDef {
+  key: string;
+  label: string;
+  aliases?: string[];
+  required?: boolean;
+  transform?: (val: any) => any;
+}
+
+export interface ExcelImportDialogProps {
+  title: string;
+  description?: string;
+  sampleFileName: string;
+  sampleData: Record<string, any>[];
+  columns: ColumnDef[];
+  onImport: (rows: Record<string, any>[]) => Promise<void>;
+  buttonText?: string;
+}
+
+export function ExcelImportDialog({
+  title,
+  description = "Tải lên file Excel (.xlsx, .xls, .csv) để nhập dữ liệu hàng loạt vào hệ thống.",
+  sampleFileName,
+  sampleData,
+  columns,
+  onImport,
+  buttonText = "Nhập Excel",
+}: ExcelImportDialogProps) {
+  const [open, setOpen] = useState(false);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [parsedRows, setParsedRows] = useState<Record<string, any>[]>([]);
+  const [isReading, setIsReading] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const resetState = () => {
+    setFileName(null);
+    setParsedRows([]);
+    setIsReading(false);
+    setIsSubmitting(false);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  };
+
+  const handleDownloadTemplate = () => {
+    downloadExcelTemplate(sampleData, sampleFileName);
+    toast.success("Đã tải xuống file mẫu Excel");
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setFileName(file.name);
+    setIsReading(true);
+
+    try {
+      const rawData = await readExcelFile(file);
+      if (!rawData || rawData.length === 0) {
+        toast.error("File Excel không có dữ liệu hoặc định dạng không đúng");
+        setParsedRows([]);
+        return;
+      }
+
+      // Map raw columns to target schema
+      const mappedRows = rawData.map((rawRow, rowIndex) => {
+        const mappedRow: Record<string, any> = { _rowIndex: rowIndex + 1, _errors: [] };
+
+        columns.forEach((col) => {
+          // Find matching key in rawRow
+          const rawKeys = Object.keys(rawRow);
+          let matchedKey: string | undefined = undefined;
+
+          // Check direct match or normalized match
+          const normalizedLabel = normalizeHeader(col.label);
+          const normalizedKey = normalizeHeader(col.key);
+          const normalizedAliases = (col.aliases || []).map(normalizeHeader);
+
+          for (const k of rawKeys) {
+            const normK = normalizeHeader(k);
+            if (
+              normK === normalizedLabel ||
+              normK === normalizedKey ||
+              normalizedAliases.includes(normK)
+            ) {
+              matchedKey = k;
+              break;
+            }
+          }
+
+          let rawVal = matchedKey !== undefined ? rawRow[matchedKey] : undefined;
+
+          if (col.transform) {
+            try {
+              rawVal = col.transform(rawVal);
+            } catch {
+              // Ignore transform error
+            }
+          }
+
+          if (col.required && (rawVal === undefined || rawVal === null || String(rawVal).trim() === "")) {
+            mappedRow._errors.push(`Thiếu ${col.label}`);
+          }
+
+          mappedRow[col.key] = rawVal !== undefined ? rawVal : null;
+        });
+
+        return mappedRow;
+      });
+
+      setParsedRows(mappedRows);
+      toast.success(`Đã đọc ${mappedRows.length} dòng từ file Excel`);
+    } catch (err: any) {
+      console.error(err);
+      toast.error("Không thể đọc file Excel: " + (err.message || "Lỗi định dạng"));
+      setParsedRows([]);
+    } finally {
+      setIsReading(false);
+    }
+  };
+
+  const validRowsCount = parsedRows.filter((r) => r._errors.length === 0).length;
+
+  const handleConfirmImport = async () => {
+    const validRows = parsedRows
+      .filter((r) => r._errors.length === 0)
+      .map(({ _rowIndex, _errors, ...rest }) => rest);
+
+    if (validRows.length === 0) {
+      toast.error("Không có dòng dữ liệu hợp lệ nào để nhập");
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      await onImport(validRows);
+      toast.success(`Đã nhập thành công ${validRows.length} dòng dữ liệu`);
+      setOpen(false);
+      resetState();
+    } catch (err: any) {
+      console.error(err);
+      toast.error("Lỗi khi nhập dữ liệu: " + (err.message || "Lỗi CSDL"));
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(v) => {
+        setOpen(v);
+        if (!v) resetState();
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button variant="outline" className="shadow-sm border-emerald-600/30 text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/30">
+          <FileUp className="mr-2 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+          {buttonText}
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 text-xl">
+            <FileSpreadsheet className="h-5 w-5 text-emerald-600" />
+            {title}
+          </DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4 my-2 flex-1 overflow-hidden flex flex-col">
+          {/* Top Actions: Template Download & File Selector */}
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-muted/40 rounded-lg border">
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleDownloadTemplate}
+                className="bg-background shadow-xs text-xs"
+              >
+                <Download className="mr-1.5 h-3.5 w-3.5 text-blue-600" />
+                Tải file mẫu Excel
+              </Button>
+              <span className="text-xs text-muted-foreground hidden sm:inline">
+                Tải file mẫu để xem cấu trúc các cột dữ liệu
+              </span>
+            </div>
+
+            <div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".xlsx, .xls, .csv"
+                onChange={handleFileChange}
+                className="hidden"
+                id="excel-file-input"
+              />
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isReading || isSubmitting}
+                className="shadow-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+              >
+                {isReading ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Upload className="mr-1.5 h-3.5 w-3.5" />
+                )}
+                {fileName ? "Chọn file khác" : "Chọn file Excel"}
+              </Button>
+            </div>
+          </div>
+
+          {fileName && (
+            <div className="flex items-center justify-between text-xs px-1 text-muted-foreground">
+              <span className="font-medium text-foreground">File đã chọn: {fileName}</span>
+              <span>
+                Tổng số dòng: <strong>{parsedRows.length}</strong> | Hợp lệ:{" "}
+                <strong className="text-emerald-600">{validRowsCount}</strong>
+              </span>
+            </div>
+          )}
+
+          {/* Preview Table */}
+          {parsedRows.length > 0 ? (
+            <ScrollArea className="flex-1 border rounded-md max-h-[360px]">
+              <Table>
+                <TableHeader className="bg-muted/80 sticky top-0 z-10 backdrop-blur">
+                  <TableRow>
+                    <TableHead className="w-[50px] text-center">#</TableHead>
+                    <TableHead className="w-[100px]">Trạng thái</TableHead>
+                    {columns.map((col) => (
+                      <TableHead key={col.key}>
+                        {col.label} {col.required && <span className="text-destructive">*</span>}
+                      </TableHead>
+                    ))}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {parsedRows.map((row, idx) => {
+                    const hasError = row._errors.length > 0;
+                    return (
+                      <TableRow key={idx} className={hasError ? "bg-destructive/5" : ""}>
+                        <TableCell className="text-center text-xs text-muted-foreground">
+                          {idx + 1}
+                        </TableCell>
+                        <TableCell>
+                          {hasError ? (
+                            <Badge variant="destructive" className="text-[10px] py-0 px-1.5 gap-1">
+                              <AlertCircle className="h-3 w-3" />
+                              {row._errors[0]}
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" className="bg-emerald-500/10 text-emerald-700 border-emerald-500/20 text-[10px] py-0 px-1.5 gap-1">
+                              <CheckCircle2 className="h-3 w-3" />
+                              Hợp lệ
+                            </Badge>
+                          )}
+                        </TableCell>
+                        {columns.map((col) => (
+                          <TableCell key={col.key} className="text-xs">
+                            {row[col.key] !== null && row[col.key] !== undefined
+                              ? String(row[col.key])
+                              : "—"}
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </ScrollArea>
+          ) : (
+            <div className="flex-1 border border-dashed rounded-md flex flex-col items-center justify-center p-8 text-center bg-muted/20">
+              <FileSpreadsheet className="h-10 w-10 text-muted-foreground/40 mb-2" />
+              <p className="text-sm font-medium text-muted-foreground">
+                Chưa có dữ liệu. Vui lòng tải file mẫu và chọn file Excel để xem trước.
+              </p>
+            </div>
+          )}
+        </div>
+
+        <DialogFooter className="gap-2 sm:gap-0">
+          <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={isSubmitting}>
+            Hủy
+          </Button>
+          <Button
+            type="button"
+            onClick={handleConfirmImport}
+            disabled={validRowsCount === 0 || isSubmitting}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white"
+          >
+            {isSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Xác nhận nhập ({validRowsCount} dòng)
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

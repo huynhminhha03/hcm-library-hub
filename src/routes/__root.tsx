@@ -12,7 +12,8 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from "@/components/ui/sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { SplashScreen } from "@/components/SplashScreen";
+import { AudioSchedulerProvider } from "@/components/AudioScheduler";
 
 function NotFoundComponent() {
   return (
@@ -52,7 +53,10 @@ function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
-            onClick={() => { router.invalidate(); reset(); }}
+            onClick={() => {
+              router.invalidate();
+              reset();
+            }}
             className="inline-flex items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
           >
             Thử lại
@@ -75,7 +79,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Quản lý Phòng Hồ Chí Minh" },
-      { name: "description", content: "Hệ thống quản lý sách, vật tư, hoạt động và phát thanh nội bộ của Phòng Hồ Chí Minh." },
+      {
+        name: "description",
+        content:
+          "Hệ thống quản lý sách, vật tư, hoạt động và phát thanh nội bộ của Phòng Hồ Chí Minh.",
+      },
       { property: "og:title", content: "Quản lý Phòng Hồ Chí Minh" },
       { property: "og:description", content: "Quản lý toàn diện Phòng Hồ Chí Minh." },
       { property: "og:type", content: "website" },
@@ -95,7 +103,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 function RootShell({ children }: { children: ReactNode }) {
   return (
     <html lang="vi">
-      <head><HeadContent /></head>
+      <head>
+        <HeadContent />
+      </head>
       <body>
         {children}
         <Scripts />
@@ -106,22 +116,14 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
-  const router = useRouter();
-
-  useEffect(() => {
-    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "USER_UPDATED") {
-        router.invalidate();
-        if (event !== "SIGNED_OUT") queryClient.invalidateQueries();
-      }
-    });
-    return () => sub.subscription.unsubscribe();
-  }, [router, queryClient]);
 
   return (
     <QueryClientProvider client={queryClient}>
-      <Outlet />
-      <Toaster richColors position="top-right" />
+      <AudioSchedulerProvider>
+        <SplashScreen />
+        <Outlet />
+        <Toaster richColors position="top-right" />
+      </AudioSchedulerProvider>
     </QueryClientProvider>
   );
 }

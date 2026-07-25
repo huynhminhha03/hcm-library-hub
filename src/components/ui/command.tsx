@@ -64,7 +64,10 @@ const CommandList = React.forwardRef<
       e.stopPropagation();
       if (onWheel) onWheel(e);
     }}
-    className={cn("max-h-[300px] overflow-y-auto overflow-x-hidden touch-pan-y overscroll-contain", className)}
+    className={cn(
+      "max-h-[300px] overflow-y-auto overflow-x-hidden touch-pan-y overscroll-contain",
+      className,
+    )}
     {...props}
   />
 ));

@@ -1,43 +1,226 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
+import { db } from "@/lib/db";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { BookOpen, Package, ArrowLeftRight, Activity, Newspaper, Radio, Database, Loader2 } from "lucide-react";
-import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  BookOpen,
+  Package,
+  ArrowLeftRight,
+  Activity,
+  Newspaper,
+  Radio,
+  Database,
+  Loader2,
+  Download,
+  Upload,
+  HardDriveDownload,
+  FileSpreadsheet,
+  FileCode,
+  ShieldCheck,
+  Calendar,
+  Clock,
+  Users,
+  CheckCircle2,
+  ArrowUpRight,
+  Filter,
+  BarChart3,
+  BookMarked,
+  Send,
+} from "lucide-react";
+import { useState, useRef, useMemo } from "react";
 import { seedSampleData } from "@/lib/seedData";
+import {
+  fetchSystemData,
+  exportBackupToExcel,
+  exportBackupToJSON,
+  restoreSystemBackup,
+} from "@/lib/backup";
 import { toast } from "sonner";
+import {
+  startOfWeek,
+  endOfWeek,
+  startOfMonth,
+  endOfMonth,
+  format,
+} from "date-fns";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
 });
 
-const stats = [
-  { key: "books", label: "Sách đã đăng ký", table: "books", icon: BookOpen, to: "/sach" },
-  { key: "vat_tu", label: "Vật tư", table: "vat_tu", icon: Package, to: "/vat-tu" },
-  { key: "muon_tra", label: "Lượt mượn trả", table: "muon_tra", icon: ArrowLeftRight, to: "/muon-tra" },
-  { key: "hoat_dong", label: "Hoạt động", table: "hoat_dong", icon: Activity, to: "/hoat-dong" },
-  { key: "bao", label: "Đầu báo", table: "bao", icon: Newspaper, to: "/bao" },
-  { key: "phat_thanh", label: "File phát thanh", table: "phat_thanh", icon: Radio, to: "/phat-thanh" },
-] as const;
+type Timeframe = "all" | "week" | "month";
+
+function isDateInTimeframe(
+  dateStr: string | null | undefined,
+  timeframe: Timeframe,
+  now: Date = new Date(),
+): boolean {
+  if (timeframe === "all") return true;
+  if (!dateStr) return false;
+
+  try {
+    let clean = dateStr.trim();
+    if (clean.includes(" ")) clean = clean.split(" ")[0];
+    if (clean.includes("T")) clean = clean.split("T")[0];
+
+    const d = new Date(clean);
+    if (isNaN(d.getTime())) return false;
+
+    if (timeframe === "week") {
+      const s = startOfWeek(now, { weekStartsOn: 1 });
+      const e = endOfWeek(now, { weekStartsOn: 1 });
+      s.setHours(0, 0, 0, 0);
+      e.setHours(23, 59, 59, 999);
+      return d >= s && d <= e;
+    }
+
+    if (timeframe === "month") {
+      const s = startOfMonth(now);
+      const e = endOfMonth(now);
+      s.setHours(0, 0, 0, 0);
+      e.setHours(23, 59, 59, 999);
+      return d >= s && d <= e;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function formatDateVN(dateStr: string | null | undefined): string {
+  if (!dateStr) return "—";
+  try {
+    const clean = dateStr.slice(0, 10);
+    const [y, m, d] = clean.split("-");
+    if (y && m && d) return `${d}/${m}/${y}`;
+    return dateStr;
+  } catch {
+    return dateStr || "—";
+  }
+}
 
 function Dashboard() {
   const qc = useQueryClient();
+  const [timeframe, setTimeframe] = useState<Timeframe>("week");
   const [seeding, setSeeding] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const restoreFileRef = useRef<HTMLInputElement>(null);
 
-  const { data } = useQuery({
-    queryKey: ["dashboard-counts"],
+  const now = useMemo(() => new Date(), []);
+
+  // Compute label for timeframe
+  const timeframeLabel = useMemo(() => {
+    if (timeframe === "week") {
+      const s = startOfWeek(now, { weekStartsOn: 1 });
+      const e = endOfWeek(now, { weekStartsOn: 1 });
+      return `Tuần này (${format(s, "dd/MM")} - ${format(e, "dd/MM/yyyy")})`;
+    }
+    if (timeframe === "month") {
+      return `Tháng này (Tháng ${format(now, "MM/yyyy")})`;
+    }
+    return "Tất cả thời gian";
+  }, [timeframe, now]);
+
+  // Fetch full system tables for analytical dashboard calculation
+  const { data: systemData, isLoading } = useQuery({
+    queryKey: ["dashboard-analytical-data"],
     queryFn: async () => {
-      const result: Record<string, number> = {};
-      await Promise.all(
-        stats.map(async (s) => {
-          const { count } = await supabase.from(s.table).select("*", { count: "exact", head: true });
-          result[s.key] = count ?? 0;
-        }),
-      );
-      return result;
+      const [booksRes, vatTuRes, muonTraRes, hoatDongRes, baoRes, capPhatRes, phatThanhRes] =
+        await Promise.all([
+          db.from("books").select("*"),
+          db.from("vat_tu").select("*"),
+          db.from("muon_tra").select("*").order("stt", { ascending: false }),
+          db.from("hoat_dong").select("*").order("stt", { ascending: false }),
+          db.from("bao").select("*"),
+          db.from("cap_phat_bao").select("*").order("stt", { ascending: false }),
+          db.from("phat_thanh").select("*").order("created_at", { ascending: false }),
+        ]);
+
+      return {
+        books: booksRes.data || [],
+        vatTu: vatTuRes.data || [],
+        muonTra: muonTraRes.data || [],
+        hoatDong: hoatDongRes.data || [],
+        bao: baoRes.data || [],
+        capPhatBao: capPhatRes.data || [],
+        phatThanh: phatThanhRes.data || [],
+      };
     },
   });
+
+  // Filtered rows for current timeframe
+  const filteredMuonTra = useMemo(() => {
+    if (!systemData) return [];
+    return systemData.muonTra.filter(
+      (r: any) =>
+        isDateInTimeframe(r.thoi_gian_muon, timeframe, now) ||
+        isDateInTimeframe(r.thoi_gian_tra, timeframe, now),
+    );
+  }, [systemData, timeframe, now]);
+
+  const filteredHoatDong = useMemo(() => {
+    if (!systemData) return [];
+    return systemData.hoatDong.filter((r: any) =>
+      isDateInTimeframe(r.thoi_gian, timeframe, now),
+    );
+  }, [systemData, timeframe, now]);
+
+  const filteredCapPhatBao = useMemo(() => {
+    if (!systemData) return [];
+    return systemData.capPhatBao.filter((r: any) =>
+      isDateInTimeframe(r.ngay_cap_phat, timeframe, now),
+    );
+  }, [systemData, timeframe, now]);
+
+  const filteredPhatThanh = useMemo(() => {
+    if (!systemData) return [];
+    return systemData.phatThanh.filter((r: any) =>
+      isDateInTimeframe(r.created_at, timeframe, now),
+    );
+  }, [systemData, timeframe, now]);
+
+  // Key metrics
+  const metrics = useMemo(() => {
+    const totalBorrows = filteredMuonTra.length;
+    const borrowingCount = filteredMuonTra.filter((r: any) => !r.thoi_gian_tra).length;
+    const returnedCount = filteredMuonTra.filter((r: any) => !!r.thoi_gian_tra).length;
+
+    const activityCount = filteredHoatDong.length;
+    const totalParticipants = filteredHoatDong.reduce(
+      (acc: number, r: any) => acc + (r.quan_so || 0),
+      0,
+    );
+
+    const capPhatBaoCount = filteredCapPhatBao.length;
+    const phatThanhCount = filteredPhatThanh.length;
+
+    const booksCount = systemData?.books.length || 0;
+    const vatTuCount = systemData?.vatTu.length || 0;
+
+    return {
+      totalBorrows,
+      borrowingCount,
+      returnedCount,
+      activityCount,
+      totalParticipants,
+      capPhatBaoCount,
+      phatThanhCount,
+      booksCount,
+      vatTuCount,
+    };
+  }, [filteredMuonTra, filteredHoatDong, filteredCapPhatBao, filteredPhatThanh, systemData]);
 
   async function handleImportSeed() {
     setSeeding(true);
@@ -52,43 +235,544 @@ function Dashboard() {
     }
   }
 
+  async function handleExportExcelBackup() {
+    setBackingUp(true);
+    try {
+      const dataToBackup = await fetchSystemData();
+      exportBackupToExcel(dataToBackup);
+      toast.success("Đã xuất bản sao lưu Excel (nhiều sheet) thành công!");
+    } catch (err: any) {
+      toast.error("Lỗi khi sao lưu dữ liệu: " + (err.message || "Không xác định"));
+    } finally {
+      setBackingUp(false);
+    }
+  }
+
+  async function handleExportJSONBackup() {
+    setBackingUp(true);
+    try {
+      const dataToBackup = await fetchSystemData();
+      exportBackupToJSON(dataToBackup);
+      toast.success("Đã xuất file sao lưu JSON thành công!");
+    } catch (err: any) {
+      toast.error("Lỗi khi sao lưu dữ liệu: " + (err.message || "Không xác định"));
+    } finally {
+      setBackingUp(false);
+    }
+  }
+
+  async function handleRestoreFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setRestoring(true);
+    try {
+      const text = await file.text();
+      const backupObj = JSON.parse(text);
+      const { restoredCount } = await restoreSystemBackup(backupObj);
+      toast.success(`Đã phục hồi thành công ${restoredCount} bản ghi từ file sao lưu!`);
+      qc.invalidateQueries();
+      setDialogOpen(false);
+    } catch (err: any) {
+      toast.error(
+        "Không thể phục hồi dữ liệu: " + (err.message || "File không đúng định dạng JSON backup"),
+      );
+    } finally {
+      setRestoring(false);
+      if (restoreFileRef.current) restoreFileRef.current.value = "";
+    }
+  }
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between flex-wrap gap-3">
+      {/* Header & Controls */}
+      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div>
-          <h2 className="text-2xl font-bold">Tổng quan</h2>
-          <p className="text-sm text-muted-foreground">Chào mừng bạn quay lại Phòng Hồ Chí Minh.</p>
+          <h2 className="text-2xl font-bold tracking-tight">Tổng quan hệ thống</h2>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Báo cáo thống kê & hoạt động Phòng Hồ Chí Minh
+          </p>
         </div>
-        <Button onClick={handleImportSeed} disabled={seeding} variant="outline" className="shadow-sm">
-          {seeding ? (
-            <>
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Đang import dữ liệu mẫu…
-            </>
-          ) : (
-            <>
-              <Database className="mr-2 h-4 w-4 text-primary" />
-              Import dữ liệu mẫu
-            </>
-          )}
-        </Button>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* Timeframe Selector Buttons */}
+          <div className="flex items-center rounded-lg border bg-muted p-1 shadow-sm">
+            <Button
+              variant={timeframe === "week" ? "secondary" : "ghost"}
+              size="sm"
+              className="h-8 px-3 text-xs font-semibold"
+              onClick={() => setTimeframe("week")}
+            >
+              <Calendar className="mr-1.5 h-3.5 w-3.5 text-primary" />
+              Tuần này
+            </Button>
+            <Button
+              variant={timeframe === "month" ? "secondary" : "ghost"}
+              size="sm"
+              className="h-8 px-3 text-xs font-semibold"
+              onClick={() => setTimeframe("month")}
+            >
+              <BarChart3 className="mr-1.5 h-3.5 w-3.5 text-primary" />
+              Tháng này
+            </Button>
+            <Button
+              variant={timeframe === "all" ? "secondary" : "ghost"}
+              size="sm"
+              className="h-8 px-3 text-xs font-semibold"
+              onClick={() => setTimeframe("all")}
+            >
+              <Filter className="mr-1.5 h-3.5 w-3.5 text-muted-foreground" />
+              Tất cả
+            </Button>
+          </div>
+
+          {/* System Backup */}
+          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+            <DialogTrigger asChild>
+              <Button
+                variant="default"
+                className="shadow-sm bg-emerald-600 hover:bg-emerald-700 text-white font-medium"
+              >
+                <HardDriveDownload className="mr-2 h-4 w-4" />
+                Backup
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-md">
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2 text-xl">
+                  <ShieldCheck className="h-5 w-5 text-emerald-600" />
+                  Sao lưu & Phục hồi Hệ thống
+                </DialogTitle>
+                <DialogDescription>
+                  Xuất dữ liệu toàn bộ các danh mục quản lý của Phòng Hồ Chí Minh hoặc phục hồi từ bản sao lưu.
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-3 my-2">
+                <div className="p-3 border rounded-lg bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900 space-y-2">
+                  <div className="text-xs font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
+                    <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+                    1. Sao lưu ra Excel (Nhiều Sheet)
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Xuất file Excel chứa đầy đủ dữ liệu các bảng quản lý.
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleExportExcelBackup}
+                    disabled={backingUp}
+                    className="w-full text-xs bg-background border-emerald-600/30 text-emerald-700 hover:bg-emerald-100/50"
+                  >
+                    {backingUp ? (
+                      <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="mr-2 h-3.5 w-3.5" />
+                    )}
+                    Tải về file Excel (.xlsx)
+                  </Button>
+                </div>
+
+                <div className="p-3 border rounded-lg bg-blue-50/50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-900 space-y-2">
+                  <div className="text-xs font-semibold text-blue-800 dark:text-blue-300 flex items-center gap-1.5">
+                    <FileCode className="h-4 w-4 text-blue-600" />
+                    2. Sao lưu dạng cấu trúc JSON
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Tải file cấu trúc dữ liệu thô (.json) dùng để phục hồi nguyên trạng lại hệ thống.
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleExportJSONBackup}
+                    disabled={backingUp}
+                    className="w-full text-xs bg-background border-blue-600/30 text-blue-700 hover:bg-blue-100/50"
+                  >
+                    {backingUp ? (
+                      <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Download className="mr-2 h-3.5 w-3.5" />
+                    )}
+                    Tải về file JSON (.json)
+                  </Button>
+                </div>
+
+                <div className="p-3 border rounded-lg bg-muted/40 space-y-2">
+                  <div className="text-xs font-semibold flex items-center gap-1.5">
+                    <Upload className="h-4 w-4 text-primary" />
+                    3. Phục hồi dữ liệu từ file Backup JSON
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Tải lên file JSON bản sao lưu đã xuất trước đó để phục hồi lại dữ liệu.
+                  </p>
+                  <input
+                    ref={restoreFileRef}
+                    type="file"
+                    accept=".json"
+                    onChange={handleRestoreFileChange}
+                    className="hidden"
+                    id="restore-json-input"
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => restoreFileRef.current?.click()}
+                    disabled={restoring}
+                    className="w-full text-xs"
+                  >
+                    {restoring ? (
+                      <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="mr-2 h-3.5 w-3.5" />
+                    )}
+                    Chọn file JSON để phục hồi
+                  </Button>
+                </div>
+              </div>
+            </DialogContent>
+          </Dialog>
+
+          <Button
+            onClick={handleImportSeed}
+            disabled={seeding}
+            variant="outline"
+            className="shadow-sm"
+          >
+            {seeding ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Đang import...
+              </>
+            ) : (
+              <>
+                <Database className="mr-2 h-4 w-4 text-primary" />
+                Dữ liệu mẫu
+              </>
+            )}
+          </Button>
+        </div>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        {stats.map((s) => (
-          <Link key={s.key} to={s.to}>
-            <Card className="transition hover:border-primary hover:shadow-md">
-              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-medium">{s.label}</CardTitle>
-                <s.icon className="h-5 w-5 text-primary" />
+      {/* Timeframe Notice Banner */}
+      <div className="flex items-center justify-between p-3 rounded-lg border bg-card/60 backdrop-blur shadow-sm">
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20 font-semibold">
+            {timeframe === "week" ? "Tuần này" : timeframe === "month" ? "Tháng này" : "Tất cả"}
+          </Badge>
+          <span className="text-sm font-semibold text-foreground">{timeframeLabel}</span>
+        </div>
+        <div className="text-xs text-muted-foreground">
+          Đang xem số liệu thống kê thời gian thực
+        </div>
+      </div>
+
+      {/* Dynamic Summary Cards */}
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+        {/* Card 1: Mượn trả sách */}
+        <Card className="bg-gradient-to-br from-blue-500/10 via-background to-background border-blue-500/20 shadow-sm transition hover:shadow-md">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              Lượt mượn sách
+            </CardTitle>
+            <ArrowLeftRight className="h-5 w-5 text-blue-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-3xl font-extrabold text-blue-900 dark:text-blue-300">
+              {isLoading ? "…" : metrics.totalBorrows}
+            </div>
+            <div className="flex items-center gap-2 mt-2 text-xs">
+              <Badge variant="secondary" className="bg-orange-500/10 text-orange-700 font-semibold">
+                {metrics.borrowingCount} đang mượn
+              </Badge>
+              <Badge variant="secondary" className="bg-green-500/10 text-green-700 font-semibold">
+                {metrics.returnedCount} đã trả
+              </Badge>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Card 2: Hoạt động phòng */}
+        <Card className="bg-gradient-to-br from-emerald-500/10 via-background to-background border-emerald-500/20 shadow-sm transition hover:shadow-md">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              Hoạt động phòng
+            </CardTitle>
+            <Activity className="h-5 w-5 text-emerald-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-3xl font-extrabold text-emerald-900 dark:text-emerald-300">
+              {isLoading ? "…" : metrics.activityCount}
+            </div>
+            <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-2 font-semibold flex items-center gap-1">
+              <Users className="h-3.5 w-3.5" />
+              <span>{metrics.totalParticipants} lượt cán bộ, chiến sĩ</span>
+            </p>
+          </CardContent>
+        </Card>
+
+        {/* Card 3: Cấp phát báo */}
+        <Card className="bg-gradient-to-br from-purple-500/10 via-background to-background border-purple-500/20 shadow-sm transition hover:shadow-md">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              Cấp phát báo chí
+            </CardTitle>
+            <Send className="h-5 w-5 text-purple-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-3xl font-extrabold text-purple-900 dark:text-purple-300">
+              {isLoading ? "…" : metrics.capPhatBaoCount}
+            </div>
+            <p className="text-xs text-muted-foreground mt-2">
+              Lượt cấp phát báo chí cho đơn vị
+            </p>
+          </CardContent>
+        </Card>
+
+        {/* Card 4: Phát thanh nội bộ */}
+        <Card className="bg-gradient-to-br from-amber-500/10 via-background to-background border-amber-500/20 shadow-sm transition hover:shadow-md">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              Bản tin phát thanh
+            </CardTitle>
+            <Radio className="h-5 w-5 text-amber-600" />
+          </CardHeader>
+          <CardContent>
+            <div className="text-3xl font-extrabold text-amber-900 dark:text-amber-300">
+              {isLoading ? "…" : metrics.phatThanhCount}
+            </div>
+            <p className="text-xs text-muted-foreground mt-2">
+              File âm thanh phát thanh đã lưu
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Main Detailed Statistics Sections */}
+      <div className="grid gap-6 md:grid-cols-2">
+        {/* Left Column: Hoạt động phòng trong timeframe */}
+        <Card className="shadow-sm border flex flex-col justify-between">
+          <CardHeader className="pb-3 bg-muted/40 border-b flex flex-row items-center justify-between">
+            <div>
+              <CardTitle className="text-base font-bold flex items-center gap-2">
+                <Activity className="h-4 w-4 text-emerald-600" />
+                <span>Hoạt động phòng trong {timeframe === "week" ? "tuần" : timeframe === "month" ? "tháng" : "kỳ"}</span>
+              </CardTitle>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Các sự kiện chính trị, sinh hoạt chuyên đề
+              </p>
+            </div>
+            <Link to="/hoat-dong">
+              <Button size="sm" variant="ghost" className="h-7 text-xs text-primary font-semibold">
+                Xem tất cả <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+              </Button>
+            </Link>
+          </CardHeader>
+
+          <CardContent className="pt-4 flex-1">
+            {filteredHoatDong.length === 0 ? (
+              <div className="py-10 text-center text-xs text-muted-foreground border border-dashed rounded-lg bg-muted/20">
+                Chưa ghi nhận hoạt động nào trong {timeframeLabel.toLowerCase()}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredHoatDong.slice(0, 4).map((h: any) => (
+                  <div
+                    key={h.id}
+                    className="p-3 rounded-lg border bg-card hover:bg-muted/30 transition-colors flex flex-col gap-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-sm text-foreground line-clamp-1">
+                        {h.noi_dung}
+                      </span>
+                      {h.quan_so && (
+                        <Badge variant="outline" className="text-[11px] bg-blue-500/10 text-blue-700 border-blue-200 shrink-0 font-semibold">
+                          <Users className="mr-1 h-3 w-3" />
+                          {h.quan_so} người
+                        </Badge>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <div className="flex items-center gap-1.5 font-mono">
+                        <Clock className="h-3.5 w-3.5 text-emerald-600" />
+                        <span>{formatDateVN(h.thoi_gian)}</span>
+                      </div>
+                      {h.ket_qua && (
+                        <span className="text-emerald-700 font-semibold truncate max-w-[180px]">
+                          {h.ket_qua}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Right Column: Nhật ký mượn trả sách trong timeframe */}
+        <Card className="shadow-sm border flex flex-col justify-between">
+          <CardHeader className="pb-3 bg-muted/40 border-b flex flex-row items-center justify-between">
+            <div>
+              <CardTitle className="text-base font-bold flex items-center gap-2">
+                <ArrowLeftRight className="h-4 w-4 text-blue-600" />
+                <span>Nhật ký mượn trả trong {timeframe === "week" ? "tuần" : timeframe === "month" ? "tháng" : "kỳ"}</span>
+              </CardTitle>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Cán bộ chiến sĩ mượn đọc sách báo
+              </p>
+            </div>
+            <Link to="/muon-tra">
+              <Button size="sm" variant="ghost" className="h-7 text-xs text-primary font-semibold">
+                Xem tất cả <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+              </Button>
+            </Link>
+          </CardHeader>
+
+          <CardContent className="pt-4 flex-1">
+            {filteredMuonTra.length === 0 ? (
+              <div className="py-10 text-center text-xs text-muted-foreground border border-dashed rounded-lg bg-muted/20">
+                Chưa có lượt mượn trả sách nào trong {timeframeLabel.toLowerCase()}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredMuonTra.slice(0, 4).map((m: any) => (
+                  <div
+                    key={m.id}
+                    className="p-3 rounded-lg border bg-card hover:bg-muted/30 transition-colors flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="font-semibold text-sm truncate text-foreground">
+                        {m.ho_ten}
+                      </div>
+                      <div className="text-xs text-muted-foreground truncate font-medium">
+                        Sách: <span className="text-foreground">{m.ten_sach}</span>
+                      </div>
+                      <div className="text-[11px] text-muted-foreground font-mono">
+                        Mượn: {formatDateVN(m.thoi_gian_muon)}
+                        {m.thoi_gian_tra && ` • Trả: ${formatDateVN(m.thoi_gian_tra)}`}
+                      </div>
+                    </div>
+
+                    <div className="shrink-0">
+                      {m.thoi_gian_tra ? (
+                        <Badge variant="secondary" className="bg-green-500/10 text-green-700 font-semibold">
+                          Đã trả
+                        </Badge>
+                      ) : (
+                        <Badge variant="secondary" className="bg-orange-500/10 text-orange-700 font-semibold">
+                          Đang mượn
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Quick Access Modules Grid */}
+      <div className="space-y-3">
+        <h3 className="text-sm font-bold text-muted-foreground uppercase tracking-wider">
+          Danh mục quản lý chính
+        </h3>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Link to="/sach">
+            <Card className="transition hover:border-primary hover:shadow-md cursor-pointer group">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-sm font-semibold group-hover:text-primary transition-colors">
+                  Đăng ký Sách
+                </CardTitle>
+                <BookOpen className="h-5 w-5 text-primary" />
               </CardHeader>
               <CardContent>
-                <div className="text-3xl font-bold">{data?.[s.key] ?? "…"}</div>
+                <div className="text-2xl font-bold">{metrics.booksCount}</div>
+                <p className="text-xs text-muted-foreground mt-1">Đầu sách trong thư viện</p>
               </CardContent>
             </Card>
           </Link>
-        ))}
+
+          <Link to="/vat-tu">
+            <Card className="transition hover:border-primary hover:shadow-md cursor-pointer group">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-sm font-semibold group-hover:text-primary transition-colors">
+                  Quản lý Vật tư
+                </CardTitle>
+                <Package className="h-5 w-5 text-primary" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{metrics.vatTuCount}</div>
+                <p className="text-xs text-muted-foreground mt-1">Trang thiết bị & vật tư</p>
+              </CardContent>
+            </Card>
+          </Link>
+
+          <Link to="/muon-tra">
+            <Card className="transition hover:border-primary hover:shadow-md cursor-pointer group">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-sm font-semibold group-hover:text-primary transition-colors">
+                  Sổ Mượn Trả
+                </CardTitle>
+                <ArrowLeftRight className="h-5 w-5 text-primary" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{systemData?.muonTra.length || 0}</div>
+                <p className="text-xs text-muted-foreground mt-1">Tổng lượt mượn trả sách</p>
+              </CardContent>
+            </Card>
+          </Link>
+
+          <Link to="/hoat-dong">
+            <Card className="transition hover:border-primary hover:shadow-md cursor-pointer group">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-sm font-semibold group-hover:text-primary transition-colors">
+                  Hoạt động phòng
+                </CardTitle>
+                <Activity className="h-5 w-5 text-primary" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{systemData?.hoatDong.length || 0}</div>
+                <p className="text-xs text-muted-foreground mt-1">Nhật ký hoạt động ghi nhận</p>
+              </CardContent>
+            </Card>
+          </Link>
+
+          <Link to="/bao">
+            <Card className="transition hover:border-primary hover:shadow-md cursor-pointer group">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-sm font-semibold group-hover:text-primary transition-colors">
+                  Báo & Cấp phát báo
+                </CardTitle>
+                <Newspaper className="h-5 w-5 text-primary" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{systemData?.bao.length || 0}</div>
+                <p className="text-xs text-muted-foreground mt-1">Đầu báo & tạp chí theo dõi</p>
+              </CardContent>
+            </Card>
+          </Link>
+
+          <Link to="/phat-thanh">
+            <Card className="transition hover:border-primary hover:shadow-md cursor-pointer group">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-sm font-semibold group-hover:text-primary transition-colors">
+                  Phát thanh nội bộ
+                </CardTitle>
+                <Radio className="h-5 w-5 text-primary" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{systemData?.phatThanh.length || 0}</div>
+                <p className="text-xs text-muted-foreground mt-1">File bản tin phát thanh</p>
+              </CardContent>
+            </Card>
+          </Link>
+        </div>
       </div>
     </div>
   );
 }
+
