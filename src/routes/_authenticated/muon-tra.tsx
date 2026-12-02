@@ -83,7 +83,9 @@ import { QuetHangLoatMuonTraTab } from "@/components/quet-hang-loat-muon-tra-tab
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { BookLookupItem, findBookByScannedValue } from "@/lib/book-qr";
-import { createFileRoute } from "@tanstack/react-router";
+import { SortConfig, sortItems, toggleSort } from "@/lib/sort";
+import { SortableTableHead, SortSelectControl, SortOption } from "@/components/sortable-table-head";
+import { createFileRoute, useSearch } from "@tanstack/react-router";
 import { format, startOfWeek, endOfWeek, isWithinInterval, parseISO } from "date-fns";
 
 export const Route = createFileRoute("/_authenticated/muon-tra")({ component: MuonTraPage });
@@ -116,9 +118,31 @@ function generateMaThe(stt: number): string {
   return `TM-${String(stt).padStart(3, "0")}`;
 }
 
+type MuonTraSortKey =
+  | "stt"
+  | "ma_the"
+  | "ho_ten"
+  | "ten_sach"
+  | "thoi_gian_muon"
+  | "thoi_gian_tra"
+  | "trang_thai"
+  | "ghi_chu";
+
+const MUON_TRA_SORT_OPTIONS: SortOption<MuonTraSortKey>[] = [
+  { key: "stt", label: "STT" },
+  { key: "ma_the", label: "Mã thẻ mượn" },
+  { key: "ho_ten", label: "Người mượn" },
+  { key: "ten_sach", label: "Tên sách" },
+  { key: "thoi_gian_muon", label: "Ngày mượn" },
+  { key: "thoi_gian_tra", label: "Ngày trả" },
+  { key: "trang_thai", label: "Trạng thái" },
+  { key: "ghi_chu", label: "Ghi chú" },
+];
+
 function MuonTraPage() {
   const qc = useQueryClient();
   const isMobile = useIsMobile();
+  const routeSearch = useSearch({ strict: false }) as { status?: string; time?: string };
   const [activeTab, setActiveTab] = useState("list");
   const [open, setOpen] = useState(false);
   const [openExcelDialog, setOpenExcelDialog] = useState(false);
@@ -138,10 +162,32 @@ function MuonTraPage() {
 
   // Filter states
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [timeFilter, setTimeFilter] = useState<"all" | "day" | "week" | "month">("all");
+  const [statusFilter, setStatusFilter] = useState<string>(() =>
+    routeSearch?.status === "borrowing" || routeSearch?.status === "returned"
+      ? routeSearch.status
+      : "all",
+  );
+  const [timeFilter, setTimeFilter] = useState<"all" | "day" | "week" | "month">(() =>
+    routeSearch?.time === "day" || routeSearch?.time === "week" || routeSearch?.time === "month"
+      ? routeSearch.time
+      : "all",
+  );
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [sort, setSort] = useState<SortConfig<MuonTraSortKey> | null>(null);
+
+  useEffect(() => {
+    if (routeSearch?.status === "borrowing" || routeSearch?.status === "returned") {
+      setStatusFilter(routeSearch.status);
+    }
+    if (
+      routeSearch?.time === "day" ||
+      routeSearch?.time === "week" ||
+      routeSearch?.time === "month"
+    ) {
+      setTimeFilter(routeSearch.time);
+    }
+  }, [routeSearch?.status, routeSearch?.time]);
 
   const { data: rows = [] } = useQuery({
     queryKey: ["muon_tra"],
@@ -222,6 +268,21 @@ function MuonTraPage() {
       return true;
     });
   }, [rows, search, statusFilter, startDate, endDate, timeFilter]);
+
+  const sortedRows = useMemo(
+    () =>
+      sortItems(filteredRows, sort, {
+        stt: (r) => r.stt,
+        ma_the: (r) => r.ma_the || generateMaThe(r.stt),
+        ho_ten: (r) => r.ho_ten,
+        ten_sach: (r) => r.ten_sach,
+        thoi_gian_muon: (r) => r.thoi_gian_muon,
+        thoi_gian_tra: (r) => r.thoi_gian_tra,
+        trang_thai: (r) => (r.thoi_gian_tra ? 1 : 0),
+        ghi_chu: (r) => r.ghi_chu,
+      }),
+    [filteredRows, sort],
+  );
 
   // Statistics calculated dynamically for filtered data
   const metrics = useMemo(() => {
@@ -856,11 +917,17 @@ function MuonTraPage() {
                 )}
               </div>
 
-              <div className="flex items-center justify-between lg:justify-end gap-3 pt-2 lg:pt-0 border-t lg:border-t-0 flex-wrap">
+              <div className="flex items-center justify-between lg:justify-end gap-2.5 pt-2 lg:pt-0 border-t lg:border-t-0 flex-wrap">
                 <div className="text-xs text-muted-foreground font-medium">
-                  Hiển thị <span className="text-foreground font-bold">{filteredRows.length}</span>{" "}
-                  / {rows.length} lượt mượn
+                  Hiển thị <span className="text-foreground font-bold">{sortedRows.length}</span> /{" "}
+                  {rows.length} lượt mượn
                 </div>
+
+                <SortSelectControl
+                  options={MUON_TRA_SORT_OPTIONS}
+                  sort={sort}
+                  onChangeSort={setSort}
+                />
 
                 {/* View Mode Switcher with High Contrast Active State */}
                 <div className="flex items-center rounded-lg border bg-muted p-1 gap-1">
@@ -897,14 +964,14 @@ function MuonTraPage() {
           {viewMode === "cards" ? (
             /* Card Grid View */
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {filteredRows.length === 0 && (
+              {sortedRows.length === 0 && (
                 <Card className="col-span-full py-12 text-center text-muted-foreground">
                   {hasFilter
                     ? "Không tìm thấy dữ liệu mượn trả phù hợp với bộ lọc"
                     : "Chưa có lượt mượn trả nào"}
                 </Card>
               )}
-              {filteredRows.map((r) => (
+              {sortedRows.map((r) => (
                 <Card
                   key={r.id}
                   className="group overflow-hidden border transition-all duration-200 hover:border-primary/50 hover:shadow-md flex flex-col justify-between"
@@ -1056,19 +1123,67 @@ function MuonTraPage() {
                 <Table>
                   <TableHeader className="bg-muted/50">
                     <TableRow>
-                      <TableHead className="w-16 text-center font-bold">STT</TableHead>
-                      <TableHead className="w-32 font-bold">Mã thẻ mượn</TableHead>
-                      <TableHead className="min-w-[160px] font-bold">Họ tên người mượn</TableHead>
-                      <TableHead className="min-w-[220px] font-bold">Tên sách & Mã sách</TableHead>
-                      <TableHead className="w-28 font-bold">Ngày mượn</TableHead>
-                      <TableHead className="w-28 font-bold">Ngày trả</TableHead>
-                      <TableHead className="w-28 font-bold">Trạng thái</TableHead>
-                      <TableHead className="font-bold">Ghi chú</TableHead>
-                      <TableHead className="w-24 text-right font-bold">Thao tác</TableHead>
+                      <SortableTableHead
+                        label="STT"
+                        sortKey="stt"
+                        sort={sort}
+                        onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                        align="center"
+                        className="w-16"
+                      />
+                      <SortableTableHead
+                        label="Mã thẻ mượn"
+                        sortKey="ma_the"
+                        sort={sort}
+                        onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                        className="w-32"
+                      />
+                      <SortableTableHead
+                        label="Họ tên người mượn"
+                        sortKey="ho_ten"
+                        sort={sort}
+                        onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                        className="min-w-[160px]"
+                      />
+                      <SortableTableHead
+                        label="Tên sách & Mã sách"
+                        sortKey="ten_sach"
+                        sort={sort}
+                        onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                        className="min-w-[220px]"
+                      />
+                      <SortableTableHead
+                        label="Ngày mượn"
+                        sortKey="thoi_gian_muon"
+                        sort={sort}
+                        onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                        className="w-28"
+                      />
+                      <SortableTableHead
+                        label="Ngày trả"
+                        sortKey="thoi_gian_tra"
+                        sort={sort}
+                        onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                        className="w-28"
+                      />
+                      <SortableTableHead
+                        label="Trạng thái"
+                        sortKey="trang_thai"
+                        sort={sort}
+                        onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                        className="w-28"
+                      />
+                      <SortableTableHead
+                        label="Ghi chú"
+                        sortKey="ghi_chu"
+                        sort={sort}
+                        onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                      />
+                      <TableHead className="w-28 text-right font-bold">Thao tác</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredRows.length === 0 && (
+                    {sortedRows.length === 0 && (
                       <TableRow>
                         <TableCell colSpan={9} className="py-12 text-center text-muted-foreground">
                           {hasFilter
@@ -1077,7 +1192,7 @@ function MuonTraPage() {
                         </TableCell>
                       </TableRow>
                     )}
-                    {filteredRows.map((r) => (
+                    {sortedRows.map((r) => (
                       <TableRow key={r.id} className="hover:bg-muted/40 transition-colors">
                         <TableCell className="text-center font-bold text-muted-foreground">
                           {r.stt}

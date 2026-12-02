@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { db, type DonVi, INITIAL_DON_VI_DATA } from "@/lib/db";
 import { Button } from "@/components/ui/button";
@@ -62,7 +62,9 @@ import { exportToExcel, parseExcelDate } from "@/lib/excel";
 import { ExcelImportDialog, ColumnDef } from "@/components/excel-import-dialog";
 import { UnitTreeSelect } from "@/components/unit-tree-select";
 import { ExcelCapPhatDialog } from "@/components/excel-cap-phat-dialog";
-import { createFileRoute } from "@tanstack/react-router";
+import { SortConfig, sortItems, toggleSort } from "@/lib/sort";
+import { SortableTableHead, SortSelectControl, SortOption } from "@/components/sortable-table-head";
+import { createFileRoute, useSearch } from "@tanstack/react-router";
 import { format, startOfWeek, endOfWeek, isWithinInterval, parseISO } from "date-fns";
 
 export const Route = createFileRoute("/_authenticated/cap-phat-bao")({ component: CapPhatBaoPage });
@@ -96,8 +98,17 @@ function formatMonthVN(monthStr: string): string {
   }
 }
 
+type CapPhatSortKey = "ten_bao" | "don_vi" | "ngay_dang_ky";
+
+const CAP_PHAT_SORT_OPTIONS: SortOption<CapPhatSortKey>[] = [
+  { key: "ten_bao", label: "Tên báo" },
+  { key: "don_vi", label: "Đơn vị nhận" },
+  { key: "ngay_dang_ky", label: "Ngày đăng ký" },
+];
+
 function CapPhatBaoPage() {
   const qc = useQueryClient();
+  const routeSearch = useSearch({ strict: false }) as { time?: string };
   const [open, setOpen] = useState(false);
   const [openExcelDialog, setOpenExcelDialog] = useState(false);
   const [editing, setEditing] = useState<Partial<CPB> | null>(null);
@@ -106,9 +117,24 @@ function CapPhatBaoPage() {
   // Filter states
   const [search, setSearch] = useState("");
   const [selectedBao, setSelectedBao] = useState<string>("all");
-  const [timeFilter, setTimeFilter] = useState<"all" | "day" | "week" | "month">("all");
+  const [timeFilter, setTimeFilter] = useState<"all" | "day" | "week" | "month">(() =>
+    routeSearch?.time === "day" || routeSearch?.time === "week" || routeSearch?.time === "month"
+      ? routeSearch.time
+      : "all",
+  );
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [sort, setSort] = useState<SortConfig<CapPhatSortKey> | null>(null);
+
+  useEffect(() => {
+    if (
+      routeSearch?.time === "day" ||
+      routeSearch?.time === "week" ||
+      routeSearch?.time === "month"
+    ) {
+      setTimeFilter(routeSearch.time);
+    }
+  }, [routeSearch?.time]);
 
   const { data: rows = [] } = useQuery({
     queryKey: ["cap_phat_bao"],
@@ -194,6 +220,16 @@ function CapPhatBaoPage() {
       return true;
     });
   }, [rows, search, selectedBao, startDate, endDate, timeFilter, baos]);
+
+  const sortedRows = useMemo(
+    () =>
+      sortItems(filteredRows, sort, {
+        ten_bao: (r) => r.ten_bao,
+        don_vi: (r) => r.don_vi,
+        ngay_dang_ky: (r) => r.ngay_dang_ky,
+      }),
+    [filteredRows, sort],
+  );
 
   const hasFilter =
     search !== "" ||
@@ -612,11 +648,13 @@ function CapPhatBaoPage() {
             )}
           </div>
 
-          <div className="flex items-center justify-between lg:justify-end gap-3 pt-2 lg:pt-0 border-t lg:border-t-0">
+          <div className="flex items-center justify-between lg:justify-end gap-2.5 pt-2 lg:pt-0 border-t lg:border-t-0 flex-wrap">
             <div className="text-xs text-muted-foreground font-medium">
-              Hiển thị <span className="text-foreground font-bold">{filteredRows.length}</span> /{" "}
+              Hiển thị <span className="text-foreground font-bold">{sortedRows.length}</span> /{" "}
               {rows.length} cấp phát
             </div>
+
+            <SortSelectControl options={CAP_PHAT_SORT_OPTIONS} sort={sort} onChangeSort={setSort} />
 
             {/* View Mode Switcher */}
             <div className="flex items-center rounded-lg border bg-muted p-1 gap-1">
@@ -649,14 +687,32 @@ function CapPhatBaoPage() {
           <Table className="table-fixed w-full">
             <TableHeader className="bg-muted/50">
               <TableRow>
-                <TableHead className="w-[45%] font-bold">Tên báo</TableHead>
-                <TableHead className="w-[35%] font-bold">Đơn vị nhận</TableHead>
-                <TableHead className="w-[120px] font-bold">Ngày đăng ký</TableHead>
+                <SortableTableHead
+                  label="Tên báo"
+                  sortKey="ten_bao"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                  className="w-[45%]"
+                />
+                <SortableTableHead
+                  label="Đơn vị nhận"
+                  sortKey="don_vi"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                  className="w-[35%]"
+                />
+                <SortableTableHead
+                  label="Ngày đăng ký"
+                  sortKey="ngay_dang_ky"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                  className="w-[120px]"
+                />
                 <TableHead className="w-[80px] text-right font-bold">Thao tác</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredRows.length === 0 && (
+              {sortedRows.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={4} className="py-12 text-center text-muted-foreground">
                     {hasFilter
@@ -665,7 +721,7 @@ function CapPhatBaoPage() {
                   </TableCell>
                 </TableRow>
               )}
-              {filteredRows.map((r) => (
+              {sortedRows.map((r) => (
                 <TableRow key={r.id} className="hover:bg-muted/30 transition-colors">
                   <TableCell className="w-[45%] font-semibold truncate">{r.ten_bao}</TableCell>
                   <TableCell className="w-[35%] text-foreground truncate font-medium">
@@ -719,14 +775,14 @@ function CapPhatBaoPage() {
         </Card>
       ) : (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {filteredRows.length === 0 && (
+          {sortedRows.length === 0 && (
             <Card className="col-span-full py-12 text-center text-muted-foreground">
               {hasFilter
                 ? "Không tìm thấy kết quả cấp phát báo phù hợp"
                 : "Chưa có dữ liệu cấp phát báo"}
             </Card>
           )}
-          {filteredRows.map((r) => (
+          {sortedRows.map((r) => (
             <Card
               key={r.id}
               className="group overflow-hidden border hover:border-primary/50 transition-all shadow-xs flex flex-col justify-between"

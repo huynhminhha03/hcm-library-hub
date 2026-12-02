@@ -48,16 +48,25 @@ import {
 } from "lucide-react";
 import { exportToExcel } from "@/lib/excel";
 import { ExcelImportDialog, ColumnDef } from "@/components/excel-import-dialog";
+import { SortConfig, sortItems, toggleSort } from "@/lib/sort";
+import { SortableTableHead, SortSelectControl, SortOption } from "@/components/sortable-table-head";
 import { createFileRoute } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/_authenticated/bao")({ component: BaoPage });
 type B = { id: string; stt: number; ten_bao: string };
+type BaoSortKey = "stt" | "ten_bao";
+
+const BAO_SORT_OPTIONS: SortOption<BaoSortKey>[] = [
+  { key: "stt", label: "STT" },
+  { key: "ten_bao", label: "Tên báo" },
+];
 
 function BaoPage() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Partial<B> | null>(null);
   const [viewMode, setViewMode] = useState<"table" | "grid">("table");
+  const [sort, setSort] = useState<SortConfig<BaoSortKey> | null>(null);
 
   // Filter state
   const [search, setSearch] = useState("");
@@ -78,6 +87,15 @@ function BaoPage() {
       return r.ten_bao.toLowerCase().includes(q) || String(r.stt).includes(q);
     });
   }, [rows, search]);
+
+  const sortedRows = useMemo(
+    () =>
+      sortItems(filteredRows, sort, {
+        stt: (r) => r.stt,
+        ten_bao: (r) => r.ten_bao,
+      }),
+    [filteredRows, sort],
+  );
 
   async function save() {
     const tenBao = editing?.ten_bao?.trim() || "";
@@ -257,11 +275,13 @@ function BaoPage() {
             )}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <div className="text-xs text-muted-foreground font-medium">
-              Hiển thị <span className="text-foreground font-bold">{filteredRows.length}</span> /{" "}
+              Hiển thị <span className="text-foreground font-bold">{sortedRows.length}</span> /{" "}
               {rows.length} đầu báo
             </div>
+
+            <SortSelectControl options={BAO_SORT_OPTIONS} sort={sort} onChangeSort={setSort} />
 
             {/* View Mode Toggle */}
             <div className="flex items-center rounded-lg border bg-background p-1">
@@ -293,20 +313,31 @@ function BaoPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-20">STT</TableHead>
-                <TableHead>Tên báo</TableHead>
-                <TableHead className="w-24 text-right">Thao tác</TableHead>
+                <SortableTableHead
+                  label="STT"
+                  sortKey="stt"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                  className="w-20"
+                />
+                <SortableTableHead
+                  label="Tên báo"
+                  sortKey="ten_bao"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                />
+                <TableHead className="w-24 text-right font-bold">Thao tác</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredRows.length === 0 && (
+              {sortedRows.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={3} className="py-8 text-center text-muted-foreground">
                     {search ? "Không tìm thấy báo phù hợp" : "Chưa có dữ liệu"}
                   </TableCell>
                 </TableRow>
               )}
-              {filteredRows.map((r) => (
+              {sortedRows.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell>{r.stt}</TableCell>
                   <TableCell className="font-medium">{r.ten_bao}</TableCell>
@@ -347,12 +378,12 @@ function BaoPage() {
       ) : (
         /* Card Grid View */
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-          {filteredRows.length === 0 ? (
+          {sortedRows.length === 0 ? (
             <Card className="p-8 text-center text-muted-foreground col-span-full">
               {search ? "Không tìm thấy báo phù hợp" : "Chưa có dữ liệu"}
             </Card>
           ) : (
-            filteredRows.map((r) => (
+            sortedRows.map((r) => (
               <Card
                 key={r.id}
                 className="p-4 hover:shadow-md transition-shadow relative flex flex-col justify-between border bg-card"

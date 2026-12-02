@@ -35,15 +35,25 @@ import {
 } from "@/components/ui/table";
 import { toast } from "sonner";
 import { Building2, Plus, Pencil, Trash2, Search, RotateCcw, List, LayoutGrid } from "lucide-react";
+import { SortConfig, sortItems, toggleSort } from "@/lib/sort";
+import { SortableTableHead, SortSelectControl, SortOption } from "@/components/sortable-table-head";
 
 export const Route = createFileRoute("/_authenticated/don-vi")({
   component: DonViPage,
 });
 
+type DonViSortKey = "stt" | "ten";
+
+const DON_VI_SORT_OPTIONS: SortOption<DonViSortKey>[] = [
+  { key: "stt", label: "STT" },
+  { key: "ten", label: "Tên đơn vị" },
+];
+
 function DonViPage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [viewMode, setViewMode] = useState<"table" | "grid">("table");
+  const [sort, setSort] = useState<SortConfig<DonViSortKey> | null>(null);
 
   // Dialog states
   const [openAddDialog, setOpenAddDialog] = useState(false);
@@ -70,6 +80,14 @@ function DonViPage() {
     if (!q) return units;
     return units.filter((u) => u.ten.toLowerCase().includes(q));
   }, [units, search]);
+
+  const sortedUnits = useMemo(() => {
+    const indexed = filteredUnits.map((u, idx) => ({ ...u, _idx: idx + 1 }));
+    return sortItems(indexed, sort, {
+      stt: (u) => u._idx,
+      ten: (u) => u.ten,
+    });
+  }, [filteredUnits, sort]);
 
   // Create Unit
   const handleCreateUnit = async () => {
@@ -183,11 +201,12 @@ function DonViPage() {
         </div>
 
         {/* View Mode Toggle */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 flex-wrap">
           <div className="text-xs text-muted-foreground font-medium">
-            Hiển thị <span className="text-foreground font-bold">{filteredUnits.length}</span> /{" "}
+            Hiển thị <span className="text-foreground font-bold">{sortedUnits.length}</span> /{" "}
             {units.length} đơn vị
           </div>
+          <SortSelectControl options={DON_VI_SORT_OPTIONS} sort={sort} onChangeSort={setSort} />
           <div className="flex items-center rounded-lg border bg-muted p-1">
             <Button
               variant={viewMode === "table" ? "secondary" : "ghost"}
@@ -230,16 +249,28 @@ function DonViPage() {
           <Table>
             <TableHeader className="bg-muted/50">
               <TableRow>
-                <TableHead className="w-16 text-center font-bold">STT</TableHead>
-                <TableHead className="font-bold">Tên đơn vị</TableHead>
+                <SortableTableHead
+                  label="STT"
+                  sortKey="stt"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                  align="center"
+                  className="w-16"
+                />
+                <SortableTableHead
+                  label="Tên đơn vị"
+                  sortKey="ten"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                />
                 <TableHead className="w-[120px] text-right font-bold">Thao Tác</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredUnits.map((u, idx) => (
+              {sortedUnits.map((u) => (
                 <TableRow key={u.id} className="hover:bg-muted/30">
                   <TableCell className="text-center font-medium text-xs text-muted-foreground">
-                    {idx + 1}
+                    {u._idx}
                   </TableCell>
                   <TableCell className="font-bold text-sm text-foreground">
                     <div className="flex items-center gap-2.5">
@@ -283,7 +314,7 @@ function DonViPage() {
       ) : (
         /* Card Grid View Mode */
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-          {filteredUnits.map((u, idx) => (
+          {sortedUnits.map((u) => (
             <Card
               key={u.id}
               className="p-4 hover:shadow-md transition-shadow relative flex flex-col justify-between border bg-card"
@@ -291,7 +322,7 @@ function DonViPage() {
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <Badge variant="outline" className="text-xs font-mono font-semibold bg-muted/50">
-                    #{idx + 1}
+                    #{u._idx}
                   </Badge>
                   <div className="flex items-center gap-1">
                     <Button

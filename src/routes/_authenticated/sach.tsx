@@ -70,6 +70,8 @@ import {
 import { exportToExcel, parseExcelDate } from "@/lib/excel";
 import { ExcelImportDialog, ColumnDef } from "@/components/excel-import-dialog";
 import { ViTriSelect } from "@/components/vi-tri-select";
+import { SortConfig, sortItems, toggleSort } from "@/lib/sort";
+import { SortableTableHead, SortSelectControl, SortOption } from "@/components/sortable-table-head";
 import { createFileRoute } from "@tanstack/react-router";
 import { format } from "date-fns";
 
@@ -114,6 +116,33 @@ function emptyForm(): Partial<Book> {
   };
 }
 
+type BookSortKey =
+  | "stt"
+  | "ma_so_sach"
+  | "barcode"
+  | "ngay_vao_so"
+  | "ten_sach"
+  | "vi_tri"
+  | "trang_thai"
+  | "xuat_ban"
+  | "so_luong_trang"
+  | "tien"
+  | "ghi_chu";
+
+const BOOK_SORT_OPTIONS: SortOption<BookSortKey>[] = [
+  { key: "stt", label: "STT" },
+  { key: "ma_so_sach", label: "Mã số sách" },
+  { key: "barcode", label: "Mã barcode" },
+  { key: "ngay_vao_so", label: "Ngày vào sổ" },
+  { key: "ten_sach", label: "Tên sách" },
+  { key: "vi_tri", label: "Vị trí" },
+  { key: "trang_thai", label: "Trạng thái" },
+  { key: "xuat_ban", label: "Năm xuất bản" },
+  { key: "so_luong_trang", label: "Số trang" },
+  { key: "tien", label: "Giá tiền" },
+  { key: "ghi_chu", label: "Ghi chú" },
+];
+
 function SachPage() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -128,6 +157,7 @@ function SachPage() {
   const [statusFilter, setStatusFilter] = useState<"all" | "on_shelf" | "borrowed">("all");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [sort, setSort] = useState<SortConfig<BookSortKey> | null>(null);
 
   const { data: books = [] } = useQuery({
     queryKey: ["books"],
@@ -242,6 +272,36 @@ function SachPage() {
     endDate,
     currentlyBorrowedMap,
   ]);
+
+  const sortedBooks = useMemo(
+    () =>
+      sortItems(filteredBooks, sort, {
+        stt: (b) => b.stt,
+        ma_so_sach: (b) => b.ma_so_sach,
+        barcode: (b) => b.barcode,
+        ngay_vao_so: (b) => b.ngay_vao_so,
+        ten_sach: (b) => b.ten_sach,
+        vi_tri: (b) => b.vi_tri,
+        trang_thai: (b) => {
+          if (b.ma_so_sach && currentlyBorrowedMap.codeSet.has(b.ma_so_sach.trim().toLowerCase())) {
+            return 1;
+          }
+          if (
+            !b.ma_so_sach &&
+            b.ten_sach &&
+            currentlyBorrowedMap.titleSet.has(b.ten_sach.trim().toLowerCase())
+          ) {
+            return 1;
+          }
+          return 0;
+        },
+        xuat_ban: (b) => b.xuat_ban_nam ?? b.xuat_ban_noi,
+        so_luong_trang: (b) => b.so_luong_trang,
+        tien: (b) => b.tien,
+        ghi_chu: (b) => b.ghi_chu,
+      }),
+    [filteredBooks, sort, currentlyBorrowedMap],
+  );
 
   // Summary Metrics
   const metrics = useMemo(() => {
@@ -975,11 +1035,13 @@ function SachPage() {
             )}
           </div>
 
-          <div className="flex items-center justify-between lg:justify-end gap-3 pt-2 lg:pt-0 border-t lg:border-t-0">
+          <div className="flex items-center justify-between lg:justify-end gap-2.5 pt-2 lg:pt-0 border-t lg:border-t-0 flex-wrap">
             <div className="text-xs text-muted-foreground font-medium">
-              Hiển thị <span className="text-foreground font-bold">{filteredBooks.length}</span> /{" "}
+              Hiển thị <span className="text-foreground font-bold">{sortedBooks.length}</span> /{" "}
               {books.length} sách
             </div>
+
+            <SortSelectControl options={BOOK_SORT_OPTIONS} sort={sort} onChangeSort={setSort} />
 
             {/* View Mode Toggle */}
             <div className="flex items-center rounded-lg border bg-muted p-1">
@@ -1013,22 +1075,86 @@ function SachPage() {
             <Table>
               <TableHeader className="bg-muted/50">
                 <TableRow>
-                  <TableHead className="w-16 text-center font-bold">STT</TableHead>
-                  <TableHead className="w-28 font-bold">Mã số sách</TableHead>
-                  <TableHead className="w-32 font-bold">Mã barcode</TableHead>
-                  <TableHead className="w-32 font-bold">Ngày vào sổ</TableHead>
-                  <TableHead className="min-w-[240px] font-bold">Tác giả & Tên sách</TableHead>
-                  <TableHead className="w-36 font-bold">Vị trí lưu trữ</TableHead>
-                  <TableHead className="w-32 font-bold">Trạng thái</TableHead>
-                  <TableHead className="font-bold">Xuất bản</TableHead>
-                  <TableHead className="font-bold">Thông số</TableHead>
-                  <TableHead className="w-32 font-bold">Giá tiền</TableHead>
-                  <TableHead className="font-bold">Ghi chú</TableHead>
+                  <SortableTableHead
+                    label="STT"
+                    sortKey="stt"
+                    sort={sort}
+                    onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                    align="center"
+                    className="w-16"
+                  />
+                  <SortableTableHead
+                    label="Mã số sách"
+                    sortKey="ma_so_sach"
+                    sort={sort}
+                    onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                    className="w-28"
+                  />
+                  <SortableTableHead
+                    label="Mã barcode"
+                    sortKey="barcode"
+                    sort={sort}
+                    onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                    className="w-32"
+                  />
+                  <SortableTableHead
+                    label="Ngày vào sổ"
+                    sortKey="ngay_vao_so"
+                    sort={sort}
+                    onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                    className="w-32"
+                  />
+                  <SortableTableHead
+                    label="Tác giả & Tên sách"
+                    sortKey="ten_sach"
+                    sort={sort}
+                    onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                    className="min-w-[240px]"
+                  />
+                  <SortableTableHead
+                    label="Vị trí lưu trữ"
+                    sortKey="vi_tri"
+                    sort={sort}
+                    onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                    className="w-36"
+                  />
+                  <SortableTableHead
+                    label="Trạng thái"
+                    sortKey="trang_thai"
+                    sort={sort}
+                    onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                    className="w-32"
+                  />
+                  <SortableTableHead
+                    label="Xuất bản"
+                    sortKey="xuat_ban"
+                    sort={sort}
+                    onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                  />
+                  <SortableTableHead
+                    label="Thông số"
+                    sortKey="so_luong_trang"
+                    sort={sort}
+                    onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                  />
+                  <SortableTableHead
+                    label="Giá tiền"
+                    sortKey="tien"
+                    sort={sort}
+                    onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                    className="w-32"
+                  />
+                  <SortableTableHead
+                    label="Ghi chú"
+                    sortKey="ghi_chu"
+                    sort={sort}
+                    onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                  />
                   <TableHead className="w-24 text-right font-bold">Thao tác</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredBooks.length === 0 && (
+                {sortedBooks.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={12} className="py-12 text-center text-muted-foreground">
                       {hasFilter
@@ -1037,7 +1163,7 @@ function SachPage() {
                     </TableCell>
                   </TableRow>
                 )}
-                {filteredBooks.map((b) => (
+                {sortedBooks.map((b) => (
                   <TableRow key={b.id} className="hover:bg-muted/40 transition-colors">
                     <TableCell className="text-center font-bold text-muted-foreground">
                       {b.stt}
@@ -1199,14 +1325,14 @@ function SachPage() {
       ) : (
         /* Grid Card View */
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredBooks.length === 0 && (
+          {sortedBooks.length === 0 && (
             <Card className="col-span-full py-12 text-center text-muted-foreground">
               {hasFilter
                 ? "Không tìm thấy sách phù hợp với bộ lọc"
                 : "Chưa có sách nào trong danh mục"}
             </Card>
           )}
-          {filteredBooks.map((b) => (
+          {sortedBooks.map((b) => (
             <Card
               key={b.id}
               className="group overflow-hidden border transition-all duration-200 hover:border-primary/50 hover:shadow-md flex flex-col justify-between"

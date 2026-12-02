@@ -56,6 +56,8 @@ import {
 } from "lucide-react";
 import { exportToExcel } from "@/lib/excel";
 import { ExcelImportDialog, ColumnDef } from "@/components/excel-import-dialog";
+import { SortConfig, sortItems, toggleSort } from "@/lib/sort";
+import { SortableTableHead, SortSelectControl, SortOption } from "@/components/sortable-table-head";
 import { createFileRoute } from "@tanstack/react-router";
 import { format } from "date-fns";
 
@@ -130,6 +132,29 @@ function parseAllocationString(str: string | null | undefined): UnitAllocation[]
   return result.length > 0 ? result : null;
 }
 
+type VatTuSortKey =
+  | "stt"
+  | "ten_vat_tu"
+  | "so_the_tai_san"
+  | "don_vi"
+  | "tinh_trang"
+  | "so_luong"
+  | "nam_nhan"
+  | "nien_han"
+  | "ghi_chu";
+
+const VAT_TU_SORT_OPTIONS: SortOption<VatTuSortKey>[] = [
+  { key: "stt", label: "STT" },
+  { key: "ten_vat_tu", label: "Tên vật tư" },
+  { key: "so_the_tai_san", label: "Số thẻ TS" },
+  { key: "don_vi", label: "Đơn vị nhận" },
+  { key: "tinh_trang", label: "Tình trạng" },
+  { key: "so_luong", label: "Số lượng" },
+  { key: "nam_nhan", label: "Năm nhận" },
+  { key: "nien_han", label: "Niên hạn" },
+  { key: "ghi_chu", label: "Ghi chú" },
+];
+
 function VatTuPage() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -144,6 +169,7 @@ function VatTuPage() {
   const [filterTinhTrang, setFilterTinhTrang] = useState<string>("all");
   const [filterNamNhan, setFilterNamNhan] = useState<string>("all");
   const [filterDonViNhan, setFilterDonViNhan] = useState<string>("all");
+  const [sort, setSort] = useState<SortConfig<VatTuSortKey> | null>(null);
 
   const { data: rows = [] } = useQuery({
     queryKey: ["vat_tu"],
@@ -218,6 +244,25 @@ function VatTuPage() {
       return true;
     });
   }, [rows, search, filterTinhTrang, filterNamNhan, filterDonViNhan]);
+
+  const sortedRows = useMemo(
+    () =>
+      sortItems(filteredRows, sort, {
+        stt: (r) => r.stt,
+        ten_vat_tu: (r) => r.ten_vat_tu,
+        so_the_tai_san: (r) => r.so_the_tai_san,
+        don_vi: (r) =>
+          r.danh_sach_cap_phat && r.danh_sach_cap_phat.length > 0
+            ? r.danh_sach_cap_phat.map((u) => u.don_vi).join(", ")
+            : r.don_vi_nhan,
+        tinh_trang: (r) => r.tinh_trang,
+        so_luong: (r) => r.so_luong,
+        nam_nhan: (r) => r.nam_nhan,
+        nien_han: (r) => r.nien_han,
+        ghi_chu: (r) => r.ghi_chu,
+      }),
+    [filteredRows, sort],
+  );
 
   const hasFilter =
     search !== "" ||
@@ -947,9 +992,12 @@ function VatTuPage() {
             )}
           </div>
 
-          <div className="text-xs text-muted-foreground font-medium">
-            Hiển thị <span className="text-foreground font-bold">{filteredRows.length}</span> /{" "}
-            {rows.length} vật tư
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <div className="text-xs text-muted-foreground font-medium">
+              Hiển thị <span className="text-foreground font-bold">{sortedRows.length}</span> /{" "}
+              {rows.length} vật tư
+            </div>
+            <SortSelectControl options={VAT_TU_SORT_OPTIONS} sort={sort} onChangeSort={setSort} />
           </div>
         </div>
       </Card>
@@ -959,27 +1007,73 @@ function VatTuPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-16">STT</TableHead>
-                <TableHead>Tên vật tư</TableHead>
-                <TableHead>Số thẻ TS</TableHead>
-                <TableHead>Đơn vị nhận (Phân bổ)</TableHead>
-                <TableHead>Tình trạng</TableHead>
-                <TableHead>Số lượng</TableHead>
-                <TableHead>Năm nhận</TableHead>
-                <TableHead>Niên hạn</TableHead>
-                <TableHead>Ghi chú</TableHead>
-                <TableHead className="w-24 text-right">Thao tác</TableHead>
+                <SortableTableHead
+                  label="STT"
+                  sortKey="stt"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                  className="w-16"
+                />
+                <SortableTableHead
+                  label="Tên vật tư"
+                  sortKey="ten_vat_tu"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                />
+                <SortableTableHead
+                  label="Số thẻ TS"
+                  sortKey="so_the_tai_san"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                />
+                <SortableTableHead
+                  label="Đơn vị nhận (Phân bổ)"
+                  sortKey="don_vi"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                />
+                <SortableTableHead
+                  label="Tình trạng"
+                  sortKey="tinh_trang"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                />
+                <SortableTableHead
+                  label="Số lượng"
+                  sortKey="so_luong"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                />
+                <SortableTableHead
+                  label="Năm nhận"
+                  sortKey="nam_nhan"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                />
+                <SortableTableHead
+                  label="Niên hạn"
+                  sortKey="nien_han"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                />
+                <SortableTableHead
+                  label="Ghi chú"
+                  sortKey="ghi_chu"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                />
+                <TableHead className="w-24 text-right font-bold">Thao tác</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredRows.length === 0 && (
+              {sortedRows.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={10} className="py-8 text-center text-muted-foreground">
                     {hasFilter ? "Không tìm thấy vật tư phù hợp với bộ lọc" : "Chưa có dữ liệu"}
                   </TableCell>
                 </TableRow>
               )}
-              {filteredRows.map((r) => {
+              {sortedRows.map((r) => {
                 const historyCount = r.lich_su_cap_phat?.length || 0;
                 const allocList = r.danh_sach_cap_phat || [];
 

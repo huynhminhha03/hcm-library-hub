@@ -63,10 +63,22 @@ import {
   formatVideoFileSize,
 } from "@/lib/thuyet-minh-storage";
 import { Progress } from "@/components/ui/progress";
+import { SortConfig, sortItems, toggleSort } from "@/lib/sort";
+import { SortableTableHead, SortSelectControl, SortOption } from "@/components/sortable-table-head";
 
 export const Route = createFileRoute("/_authenticated/thuyet-minh-bang-anh")({
   component: ThuyetMinhBangAnhPage,
 });
+
+type VideoSortKey = "stt" | "tieu_de" | "file_name" | "file_size" | "created_at";
+
+const VIDEO_SORT_OPTIONS: SortOption<VideoSortKey>[] = [
+  { key: "stt", label: "Thứ tự" },
+  { key: "tieu_de", label: "Tiêu đề" },
+  { key: "file_name", label: "Tên file" },
+  { key: "file_size", label: "Dung lượng" },
+  { key: "created_at", label: "Ngày lưu" },
+];
 
 function useResolvedVideoUrl(item: ThuyetMinhVideoItem | null) {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
@@ -164,6 +176,7 @@ function ThuyetMinhBangAnhPage() {
 
   const [search, setSearch] = useState("");
   const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
+  const [sort, setSort] = useState<SortConfig<VideoSortKey> | null>(null);
 
   // Create / Edit Dialog state
   const [formOpen, setFormOpen] = useState(false);
@@ -210,6 +223,17 @@ function ThuyetMinhBangAnhPage() {
         item.file_name.toLowerCase().includes(q),
     );
   }, [items, search]);
+
+  const sortedItems = useMemo(() => {
+    const indexed = filteredItems.map((item, idx) => ({ ...item, _idx: idx + 1 }));
+    return sortItems(indexed, sort, {
+      stt: (item) => item._idx,
+      tieu_de: (item) => item.tieu_de,
+      file_name: (item) => item.file_name,
+      file_size: (item) => item.file_size,
+      created_at: (item) => item.created_at,
+    });
+  }, [filteredItems, sort]);
 
   const totalSize = useMemo(
     () => items.reduce((sum, item) => sum + (item.file_size || 0), 0),
@@ -388,11 +412,12 @@ function ThuyetMinhBangAnhPage() {
           )}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 flex-wrap">
           <span className="text-xs text-muted-foreground font-medium">
-            Hiển thị <strong className="text-foreground">{filteredItems.length}</strong> /{" "}
+            Hiển thị <strong className="text-foreground">{sortedItems.length}</strong> /{" "}
             {items.length} video
           </span>
+          <SortSelectControl options={VIDEO_SORT_OPTIONS} sort={sort} onChangeSort={setSort} />
           <div className="flex items-center rounded-lg border bg-muted p-1">
             <Button
               variant={viewMode === "grid" ? "secondary" : "ghost"}
@@ -417,7 +442,7 @@ function ThuyetMinhBangAnhPage() {
       </div>
 
       {/* Empty State */}
-      {filteredItems.length === 0 ? (
+      {sortedItems.length === 0 ? (
         <Card className="border-dashed">
           <CardContent className="flex flex-col items-center justify-center py-14 text-center">
             <div className="mb-3 rounded-full bg-primary/10 p-3 text-primary">
@@ -441,7 +466,7 @@ function ThuyetMinhBangAnhPage() {
         </Card>
       ) : viewMode === "grid" ? (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {filteredItems.map((item) => (
+          {sortedItems.map((item) => (
             <Card
               key={item.id}
               className="overflow-hidden border hover:border-primary/40 transition-all flex flex-col justify-between shadow-xs"
@@ -523,23 +548,53 @@ function ThuyetMinhBangAnhPage() {
           ))}
         </div>
       ) : (
-        <div className="rounded-md border bg-card">
+        <div className="rounded-md border bg-card overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-[50px] text-center">#</TableHead>
-                <TableHead>Tiêu đề & Mô tả</TableHead>
-                <TableHead className="w-[200px]">File video</TableHead>
-                <TableHead className="w-[100px]">Dung lượng</TableHead>
-                <TableHead className="w-[120px]">Ngày lưu</TableHead>
-                <TableHead className="w-[160px] text-right">Thao tác</TableHead>
+                <SortableTableHead
+                  label="#"
+                  sortKey="stt"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                  align="center"
+                  className="w-[50px]"
+                />
+                <SortableTableHead
+                  label="Tiêu đề & Mô tả"
+                  sortKey="tieu_de"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                />
+                <SortableTableHead
+                  label="File video"
+                  sortKey="file_name"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                  className="w-[200px]"
+                />
+                <SortableTableHead
+                  label="Dung lượng"
+                  sortKey="file_size"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                  className="w-[100px]"
+                />
+                <SortableTableHead
+                  label="Ngày lưu"
+                  sortKey="created_at"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                  className="w-[120px]"
+                />
+                <TableHead className="w-[160px] text-right font-bold">Thao tác</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredItems.map((item, idx) => (
+              {sortedItems.map((item) => (
                 <TableRow key={item.id}>
                   <TableCell className="text-center text-xs text-muted-foreground font-medium">
-                    {idx + 1}
+                    {item._idx}
                   </TableCell>
                   <TableCell>
                     <div

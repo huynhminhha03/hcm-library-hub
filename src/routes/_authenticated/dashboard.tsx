@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { db } from "@/lib/db";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -105,6 +105,7 @@ function formatDateVN(dateStr: string | null | undefined): string {
 
 function Dashboard() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [timeframe, setTimeframe] = useState<Timeframe>("week");
   const [seeding, setSeeding] = useState(false);
   const [backingUp, setBackingUp] = useState(false);
@@ -467,78 +468,161 @@ function Dashboard() {
       {/* Dynamic Summary Cards */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         {/* Card 1: Mượn trả sách */}
-        <Card className="bg-gradient-to-br from-blue-500/10 via-background to-background border-blue-500/20 shadow-sm transition hover:shadow-md">
+        <Card
+          role="button"
+          tabIndex={0}
+          onClick={() =>
+            navigate({
+              to: "/muon-tra",
+              search: (timeframe !== "all" ? { time: timeframe } : {}) as never,
+            })
+          }
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              navigate({
+                to: "/muon-tra",
+                search: (timeframe !== "all" ? { time: timeframe } : {}) as never,
+              });
+            }
+          }}
+          className="bg-gradient-to-br from-blue-500/10 via-background to-background border-blue-500/20 shadow-sm transition hover:border-blue-500/50 hover:shadow-md cursor-pointer group"
+        >
           <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+            <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors">
               Lượt mượn sách
             </CardTitle>
-            <ArrowLeftRight className="h-5 w-5 text-blue-600" />
+            <div className="flex items-center gap-1">
+              <ArrowLeftRight className="h-5 w-5 text-blue-600" />
+              <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+            </div>
           </CardHeader>
           <CardContent>
             <div className="text-3xl font-extrabold text-blue-900 dark:text-blue-300">
               {isLoading ? "…" : metrics.totalBorrows}
             </div>
             <div className="flex items-center gap-2 mt-2 text-xs">
-              <Badge variant="secondary" className="bg-orange-500/10 text-orange-700 font-semibold">
-                {metrics.borrowingCount} đang mượn
-              </Badge>
-              <Badge variant="secondary" className="bg-green-500/10 text-green-700 font-semibold">
-                {metrics.returnedCount} đã trả
-              </Badge>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigate({
+                    to: "/muon-tra",
+                    search: {
+                      status: "borrowing",
+                      ...(timeframe !== "all" ? { time: timeframe } : {}),
+                    } as never,
+                  });
+                }}
+                className="cursor-pointer"
+                title="Xem danh sách đang mượn"
+              >
+                <Badge
+                  variant="secondary"
+                  className="bg-orange-500/10 text-orange-700 hover:bg-orange-500/20 font-semibold transition-colors"
+                >
+                  {metrics.borrowingCount} đang mượn
+                </Badge>
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  navigate({
+                    to: "/muon-tra",
+                    search: {
+                      status: "returned",
+                      ...(timeframe !== "all" ? { time: timeframe } : {}),
+                    } as never,
+                  });
+                }}
+                className="cursor-pointer"
+                title="Xem danh sách đã trả"
+              >
+                <Badge
+                  variant="secondary"
+                  className="bg-green-500/10 text-green-700 hover:bg-green-500/20 font-semibold transition-colors"
+                >
+                  {metrics.returnedCount} đã trả
+                </Badge>
+              </button>
             </div>
           </CardContent>
         </Card>
 
         {/* Card 2: Hoạt động phòng */}
-        <Card className="bg-gradient-to-br from-emerald-500/10 via-background to-background border-emerald-500/20 shadow-sm transition hover:shadow-md">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-              Hoạt động phòng
-            </CardTitle>
-            <Activity className="h-5 w-5 text-emerald-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-extrabold text-emerald-900 dark:text-emerald-300">
-              {isLoading ? "…" : metrics.activityCount}
-            </div>
-            <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-2 font-semibold flex items-center gap-1">
-              <Users className="h-3.5 w-3.5" />
-              <span>{metrics.totalParticipants} lượt cán bộ, chiến sĩ</span>
-            </p>
-          </CardContent>
-        </Card>
+        <Link
+          to="/hoat-dong"
+          search={(timeframe !== "all" ? { time: timeframe } : {}) as never}
+          className="block"
+        >
+          <Card className="h-full bg-gradient-to-br from-emerald-500/10 via-background to-background border-emerald-500/20 shadow-sm transition hover:border-emerald-500/50 hover:shadow-md cursor-pointer group">
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider group-hover:text-emerald-700 dark:group-hover:text-emerald-400 transition-colors">
+                Hoạt động phòng
+              </CardTitle>
+              <div className="flex items-center gap-1">
+                <Activity className="h-5 w-5 text-emerald-600" />
+                <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="text-3xl font-extrabold text-emerald-900 dark:text-emerald-300">
+                {isLoading ? "…" : metrics.activityCount}
+              </div>
+              <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-2 font-semibold flex items-center gap-1">
+                <Users className="h-3.5 w-3.5" />
+                <span>{metrics.totalParticipants} lượt cán bộ, chiến sĩ</span>
+              </p>
+            </CardContent>
+          </Card>
+        </Link>
 
         {/* Card 3: Cấp phát báo */}
-        <Card className="bg-gradient-to-br from-purple-500/10 via-background to-background border-purple-500/20 shadow-sm transition hover:shadow-md">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-              Cấp phát báo chí
-            </CardTitle>
-            <Send className="h-5 w-5 text-purple-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-extrabold text-purple-900 dark:text-purple-300">
-              {isLoading ? "…" : metrics.capPhatBaoCount}
-            </div>
-            <p className="text-xs text-muted-foreground mt-2">Lượt cấp phát báo chí cho đơn vị</p>
-          </CardContent>
-        </Card>
+        <Link
+          to="/cap-phat-bao"
+          search={(timeframe !== "all" ? { time: timeframe } : {}) as never}
+          className="block"
+        >
+          <Card className="h-full bg-gradient-to-br from-purple-500/10 via-background to-background border-purple-500/20 shadow-sm transition hover:border-purple-500/50 hover:shadow-md cursor-pointer group">
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider group-hover:text-purple-700 dark:group-hover:text-purple-400 transition-colors">
+                Cấp phát báo chí
+              </CardTitle>
+              <div className="flex items-center gap-1">
+                <Send className="h-5 w-5 text-purple-600" />
+                <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="text-3xl font-extrabold text-purple-900 dark:text-purple-300">
+                {isLoading ? "…" : metrics.capPhatBaoCount}
+              </div>
+              <p className="text-xs text-muted-foreground mt-2">Lượt cấp phát báo chí cho đơn vị</p>
+            </CardContent>
+          </Card>
+        </Link>
 
         {/* Card 4: Phát thanh nội bộ */}
-        <Card className="bg-gradient-to-br from-amber-500/10 via-background to-background border-amber-500/20 shadow-sm transition hover:shadow-md">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-              Bản tin phát thanh
-            </CardTitle>
-            <Radio className="h-5 w-5 text-amber-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-extrabold text-amber-900 dark:text-amber-300">
-              {isLoading ? "…" : metrics.phatThanhCount}
-            </div>
-            <p className="text-xs text-muted-foreground mt-2">File âm thanh phát thanh đã lưu</p>
-          </CardContent>
-        </Card>
+        <Link to="/phat-thanh" className="block">
+          <Card className="h-full bg-gradient-to-br from-amber-500/10 via-background to-background border-amber-500/20 shadow-sm transition hover:border-amber-500/50 hover:shadow-md cursor-pointer group">
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider group-hover:text-amber-700 dark:group-hover:text-amber-400 transition-colors">
+                Bản tin phát thanh
+              </CardTitle>
+              <div className="flex items-center gap-1">
+                <Radio className="h-5 w-5 text-amber-600" />
+                <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="text-3xl font-extrabold text-amber-900 dark:text-amber-300">
+                {isLoading ? "…" : metrics.phatThanhCount}
+              </div>
+              <p className="text-xs text-muted-foreground mt-2">File âm thanh phát thanh đã lưu</p>
+            </CardContent>
+          </Card>
+        </Link>
       </div>
 
       {/* Main Detailed Statistics Sections */}
@@ -573,9 +657,11 @@ function Dashboard() {
             ) : (
               <div className="space-y-3">
                 {filteredHoatDong.slice(0, 4).map((h: any) => (
-                  <div
+                  <Link
                     key={h.id}
-                    className="p-3 rounded-lg border bg-card hover:bg-muted/30 transition-colors flex flex-col gap-1.5"
+                    to="/hoat-dong"
+                    search={(timeframe !== "all" ? { time: timeframe } : {}) as never}
+                    className="block p-3 rounded-lg border bg-card hover:bg-muted/30 hover:border-emerald-500/40 transition-colors flex flex-col gap-1.5"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-sm text-foreground line-clamp-1">
@@ -602,7 +688,7 @@ function Dashboard() {
                         </span>
                       )}
                     </div>
-                  </div>
+                  </Link>
                 ))}
               </div>
             )}
@@ -639,9 +725,11 @@ function Dashboard() {
             ) : (
               <div className="space-y-3">
                 {filteredMuonTra.slice(0, 4).map((m: any) => (
-                  <div
+                  <Link
                     key={m.id}
-                    className="p-3 rounded-lg border bg-card hover:bg-muted/30 transition-colors flex items-center justify-between gap-3"
+                    to="/muon-tra"
+                    search={(timeframe !== "all" ? { time: timeframe } : {}) as never}
+                    className="p-3 rounded-lg border bg-card hover:bg-muted/30 hover:border-blue-500/40 transition-colors flex items-center justify-between gap-3"
                   >
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="font-semibold text-sm truncate text-foreground">
@@ -673,7 +761,7 @@ function Dashboard() {
                         </Badge>
                       )}
                     </div>
-                  </div>
+                  </Link>
                 ))}
               </div>
             )}

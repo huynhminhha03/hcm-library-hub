@@ -64,6 +64,8 @@ import {
 } from "lucide-react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useAudioScheduler } from "@/components/AudioScheduler";
+import { SortConfig, sortItems, toggleSort } from "@/lib/sort";
+import { SortableTableHead, SortSelectControl, SortOption } from "@/components/sortable-table-head";
 
 export const Route = createFileRoute("/_authenticated/phat-thanh")({ component: PhatThanhPage });
 
@@ -105,6 +107,15 @@ function isValidAudioUrl(url: string | null | undefined): boolean {
 }
 
 const DEFAULT_PRESET_TIMES = ["06:00", "07:30", "11:30", "17:00", "19:00"];
+
+type PhatThanhSortKey = "tuan" | "tieu_de" | "gio_phat" | "ghi_chu";
+
+const PHAT_THANH_SORT_OPTIONS: SortOption<PhatThanhSortKey>[] = [
+  { key: "tuan", label: "Tuần" },
+  { key: "tieu_de", label: "Tiêu đề bản tin" },
+  { key: "gio_phat", label: "Giờ tự phát" },
+  { key: "ghi_chu", label: "Ghi chú" },
+];
 
 function PhatThanhPage() {
   const qc = useQueryClient();
@@ -174,6 +185,7 @@ function PhatThanhPage() {
   const [filterTuan, setFilterTuan] = useState<string>("all");
   const [filterThang, setFilterThang] = useState<number>(now.getMonth() + 1);
   const [filterNam, setFilterNam] = useState<number>(now.getFullYear());
+  const [sort, setSort] = useState<SortConfig<PhatThanhSortKey> | null>(null);
 
   const { data: rows = [] } = useQuery({
     queryKey: ["phat_thanh", filterThang, filterNam],
@@ -201,11 +213,22 @@ function PhatThanhPage() {
     });
   }, [rows, search, filterTuan]);
 
+  const sortedRows = useMemo(
+    () =>
+      sortItems(filteredRows, sort, {
+        tuan: (r) => r.tuan,
+        tieu_de: (r) => r.tieu_de,
+        gio_phat: (r) => r.gio_phat,
+        ghi_chu: (r) => r.ghi_chu,
+      }),
+    [filteredRows, sort],
+  );
+
   const grouped = useMemo(() => {
     const g: Record<number, PT[]> = { 1: [], 2: [], 3: [], 4: [], 5: [] };
-    for (const r of filteredRows) (g[r.tuan] ??= []).push(r);
+    for (const r of sortedRows) (g[r.tuan] ??= []).push(r);
     return g;
-  }, [filteredRows]);
+  }, [sortedRows]);
 
   const hasFilter = search !== "" || filterTuan !== "all";
 
@@ -911,11 +934,17 @@ function PhatThanhPage() {
             )}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 flex-wrap">
             <div className="text-xs text-muted-foreground font-medium">
-              Hiển thị <span className="text-foreground font-bold">{filteredRows.length}</span> /{" "}
+              Hiển thị <span className="text-foreground font-bold">{sortedRows.length}</span> /{" "}
               {rows.length} file (Tháng {filterThang}/{filterNam})
             </div>
+
+            <SortSelectControl
+              options={PHAT_THANH_SORT_OPTIONS}
+              sort={sort}
+              onChangeSort={setSort}
+            />
 
             {/* View Mode Toggle */}
             <div className="flex items-center rounded-lg border bg-background p-1">
@@ -948,23 +977,47 @@ function PhatThanhPage() {
           <Table>
             <TableHeader className="bg-muted/50">
               <TableRow>
-                <TableHead className="w-20 text-center font-bold">Tuần</TableHead>
-                <TableHead className="w-[220px] font-bold">Tiêu đề bản tin</TableHead>
-                <TableHead className="w-[150px] font-bold">Giờ tự phát</TableHead>
+                <SortableTableHead
+                  label="Tuần"
+                  sortKey="tuan"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                  align="center"
+                  className="w-20"
+                />
+                <SortableTableHead
+                  label="Tiêu đề bản tin"
+                  sortKey="tieu_de"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                  className="w-[220px]"
+                />
+                <SortableTableHead
+                  label="Giờ tự phát"
+                  sortKey="gio_phat"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                  className="w-[150px]"
+                />
                 <TableHead className="w-[260px] font-bold">Trình phát Audio</TableHead>
-                <TableHead className="font-bold">Ghi chú</TableHead>
+                <SortableTableHead
+                  label="Ghi chú"
+                  sortKey="ghi_chu"
+                  sort={sort}
+                  onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                />
                 <TableHead className="w-[140px] text-right font-bold">Thao tác</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filteredRows.length === 0 ? (
+              {sortedRows.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
                     Chưa có file phát thanh nào phù hợp
                   </TableCell>
                 </TableRow>
               ) : (
-                filteredRows.map((r) => {
+                sortedRows.map((r) => {
                   const isAutoActive = r.kich_hoat_tu_dong !== false && !!r.gio_phat;
                   return (
                     <TableRow key={r.id} className="hover:bg-muted/30">

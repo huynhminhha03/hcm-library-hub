@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { db } from "@/lib/db";
 import { Button } from "@/components/ui/button";
@@ -54,7 +54,9 @@ import {
 import { exportToExcel, parseExcelDate } from "@/lib/excel";
 import { ExcelImportDialog, ColumnDef } from "@/components/excel-import-dialog";
 import { ExcelHoatDongDialog } from "@/components/excel-hoat-dong-dialog";
-import { createFileRoute } from "@tanstack/react-router";
+import { SortConfig, sortItems, toggleSort } from "@/lib/sort";
+import { SortableTableHead, SortSelectControl, SortOption } from "@/components/sortable-table-head";
+import { createFileRoute, useSearch } from "@tanstack/react-router";
 import { format, startOfWeek, endOfWeek, isWithinInterval, parseISO } from "date-fns";
 
 export const Route = createFileRoute("/_authenticated/hoat-dong")({ component: HDPage });
@@ -167,8 +169,19 @@ function formatTimeRangeVN(
   }
 }
 
+type HoatDongSortKey = "stt" | "thoi_gian" | "noi_dung" | "quan_so" | "ket_qua";
+
+const HOAT_DONG_SORT_OPTIONS: SortOption<HoatDongSortKey>[] = [
+  { key: "stt", label: "STT" },
+  { key: "thoi_gian", label: "Thời gian diễn ra" },
+  { key: "noi_dung", label: "Nội dung hoạt động" },
+  { key: "quan_so", label: "Quân số" },
+  { key: "ket_qua", label: "Kết quả" },
+];
+
 function HDPage() {
   const qc = useQueryClient();
+  const routeSearch = useSearch({ strict: false }) as { time?: string };
   const [open, setOpen] = useState(false);
   const [openExcelDialog, setOpenExcelDialog] = useState(false);
   const [editing, setEditing] = useState<Partial<H> | null>(null);
@@ -183,7 +196,22 @@ function HDPage() {
   const [search, setSearch] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
-  const [timeFilter, setTimeFilter] = useState<"all" | "day" | "week" | "month">("all");
+  const [timeFilter, setTimeFilter] = useState<"all" | "day" | "week" | "month">(() =>
+    routeSearch?.time === "day" || routeSearch?.time === "week" || routeSearch?.time === "month"
+      ? routeSearch.time
+      : "all",
+  );
+  const [sort, setSort] = useState<SortConfig<HoatDongSortKey> | null>(null);
+
+  useEffect(() => {
+    if (
+      routeSearch?.time === "day" ||
+      routeSearch?.time === "week" ||
+      routeSearch?.time === "month"
+    ) {
+      setTimeFilter(routeSearch.time);
+    }
+  }, [routeSearch?.time]);
 
   const { data: rows = [] } = useQuery({
     queryKey: ["hoat_dong"],
@@ -237,6 +265,18 @@ function HDPage() {
       return true;
     });
   }, [rows, search, startDate, endDate, timeFilter]);
+
+  const sortedRows = useMemo(
+    () =>
+      sortItems(filteredRows, sort, {
+        stt: (r) => r.stt,
+        thoi_gian: (r) => r.thoi_gian,
+        noi_dung: (r) => r.noi_dung,
+        quan_so: (r) => r.quan_so,
+        ket_qua: (r) => r.ket_qua,
+      }),
+    [filteredRows, sort],
+  );
 
   // Statistics dynamically calculated for filtered rows
   const metrics = useMemo(() => {
@@ -744,11 +784,17 @@ function HDPage() {
             )}
           </div>
 
-          <div className="flex items-center justify-between lg:justify-end gap-3 pt-2 lg:pt-0 border-t lg:border-t-0">
+          <div className="flex items-center justify-between lg:justify-end gap-2.5 pt-2 lg:pt-0 border-t lg:border-t-0 flex-wrap">
             <div className="text-xs text-muted-foreground font-medium">
-              Hiển thị <span className="text-foreground font-bold">{filteredRows.length}</span> /{" "}
+              Hiển thị <span className="text-foreground font-bold">{sortedRows.length}</span> /{" "}
               {rows.length} hoạt động
             </div>
+
+            <SortSelectControl
+              options={HOAT_DONG_SORT_OPTIONS}
+              sort={sort}
+              onChangeSort={setSort}
+            />
 
             {/* View Mode Switcher */}
             <div className="flex items-center rounded-lg border bg-muted p-1 gap-1">
@@ -779,14 +825,14 @@ function HDPage() {
       {viewMode === "cards" ? (
         /* Card Grid View */
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-2">
-          {filteredRows.length === 0 && (
+          {sortedRows.length === 0 && (
             <Card className="col-span-full py-12 text-center text-muted-foreground">
               {hasFilter
                 ? "Không tìm thấy hoạt động phù hợp với bộ lọc"
                 : "Chưa có hoạt động nào được ghi nhận"}
             </Card>
           )}
-          {filteredRows.map((r) => (
+          {sortedRows.map((r) => (
             <Card
               key={r.id}
               className="group overflow-hidden border transition-all duration-200 hover:border-primary/50 hover:shadow-md flex flex-col justify-between"
@@ -872,16 +918,45 @@ function HDPage() {
             <Table>
               <TableHeader className="bg-muted/50">
                 <TableRow>
-                  <TableHead className="w-16 text-center font-bold">STT</TableHead>
-                  <TableHead className="min-w-[220px] font-bold">Thời gian diễn ra</TableHead>
-                  <TableHead className="font-bold">Nội dung hoạt động</TableHead>
-                  <TableHead className="w-28 font-bold">Quân số</TableHead>
-                  <TableHead className="font-bold">Kết quả</TableHead>
+                  <SortableTableHead
+                    label="STT"
+                    sortKey="stt"
+                    sort={sort}
+                    onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                    align="center"
+                    className="w-16"
+                  />
+                  <SortableTableHead
+                    label="Thời gian diễn ra"
+                    sortKey="thoi_gian"
+                    sort={sort}
+                    onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                    className="min-w-[220px]"
+                  />
+                  <SortableTableHead
+                    label="Nội dung hoạt động"
+                    sortKey="noi_dung"
+                    sort={sort}
+                    onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                  />
+                  <SortableTableHead
+                    label="Quân số"
+                    sortKey="quan_so"
+                    sort={sort}
+                    onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                    className="w-28"
+                  />
+                  <SortableTableHead
+                    label="Kết quả"
+                    sortKey="ket_qua"
+                    sort={sort}
+                    onSort={(k) => setSort((prev) => toggleSort(prev, k))}
+                  />
                   <TableHead className="w-24 text-right font-bold">Thao tác</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredRows.length === 0 && (
+                {sortedRows.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={6} className="py-12 text-center text-muted-foreground">
                       {hasFilter
@@ -890,7 +965,7 @@ function HDPage() {
                     </TableCell>
                   </TableRow>
                 )}
-                {filteredRows.map((r) => (
+                {sortedRows.map((r) => (
                   <TableRow key={r.id} className="hover:bg-muted/40 transition-colors">
                     <TableCell className="text-center font-bold text-muted-foreground">
                       {r.stt}
