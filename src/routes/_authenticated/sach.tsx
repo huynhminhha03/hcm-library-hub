@@ -66,9 +66,12 @@ import {
   CheckCircle2,
   MapPin,
   Barcode,
+  QrCode,
 } from "lucide-react";
 import { exportToExcel, parseExcelDate } from "@/lib/excel";
 import { ExcelImportDialog, ColumnDef } from "@/components/excel-import-dialog";
+import { BookQrScannerDialog } from "@/components/book-qr-scanner-dialog";
+import { extractBookCodeFromScan } from "@/lib/book-qr";
 import { ViTriSelect } from "@/components/vi-tri-select";
 import { SortConfig, sortItems, toggleSort } from "@/lib/sort";
 import { SortableTableHead, SortSelectControl, SortOption } from "@/components/sortable-table-head";
@@ -103,6 +106,22 @@ function formatDateVN(dateStr: string | null | undefined): string {
   } catch {
     return dateStr || "—";
   }
+}
+
+function formatVndDots(val: number | string | null | undefined): string {
+  if (val === null || val === undefined || val === "") return "";
+  const raw =
+    typeof val === "number" ? (Number.isFinite(val) ? String(Math.round(val)) : "") : String(val);
+  const digits = raw.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+  if (!digits) return "";
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
+function parseVndNumber(val: unknown): number | null {
+  if (val === null || val === undefined || val === "") return null;
+  if (typeof val === "number") return Number.isFinite(val) ? Math.round(val) : null;
+  const digits = String(val).replace(/\D/g, "");
+  return digits ? Number(digits) : null;
 }
 
 function emptyForm(): Partial<Book> {
@@ -147,6 +166,8 @@ function SachPage() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Partial<Book> | null>(null);
+  const [qrScannerOpen, setQrScannerOpen] = useState(false);
+  const [qrTarget, setQrTarget] = useState<"barcode" | "ma_so_sach">("barcode");
   const [viewMode, setViewMode] = useState<"table" | "grid">("table");
   const [showNotes, setShowNotes] = useState(true);
 
@@ -331,6 +352,110 @@ function SachPage() {
     setEndDate("");
   }
 
+  function openQrScannerFor(target: "barcode" | "ma_so_sach") {
+    setQrTarget(target);
+    setQrScannerOpen(true);
+  }
+
+  function handleBookFormQrScanned(rawValue: string) {
+    const trimmed = rawValue.trim();
+    if (!trimmed) return;
+
+    const { code, titleHint } = extractBookCodeFromScan(trimmed);
+    let parsedJson: Record<string, unknown> | null = null;
+    try {
+      const obj = JSON.parse(trimmed);
+      if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+        parsedJson = obj as Record<string, unknown>;
+      }
+    } catch {
+      // Plain text or URL QR payload
+    }
+
+    const scannedMaSo = parsedJson?.ma_so_sach
+      ? String(parsedJson.ma_so_sach).trim()
+      : parsedJson?.ma_sach
+        ? String(parsedJson.ma_sach).trim()
+        : "";
+    const scannedBarcode = parsedJson?.barcode ? String(parsedJson.barcode).trim() : "";
+    const scannedTitle = parsedJson?.ten_sach
+      ? String(parsedJson.ten_sach).trim()
+      : parsedJson?.title
+        ? String(parsedJson.title).trim()
+        : titleHint || "";
+    const scannedAuthor = parsedJson?.tac_gia ? String(parsedJson.tac_gia).trim() : "";
+    const scannedPublisher = parsedJson?.xuat_ban_noi ? String(parsedJson.xuat_ban_noi).trim() : "";
+    const scannedYear =
+      parsedJson?.xuat_ban_nam && Number.isFinite(Number(parsedJson.xuat_ban_nam))
+        ? Number(parsedJson.xuat_ban_nam)
+        : null;
+    const scannedSize = parsedJson?.so_luong_kho ? String(parsedJson.so_luong_kho).trim() : "";
+    const scannedPages =
+      parsedJson?.so_luong_trang && Number.isFinite(Number(parsedJson.so_luong_trang))
+        ? Number(parsedJson.so_luong_trang)
+        : null;
+    const scannedPrice =
+      parsedJson?.tien !== undefined &&
+      parsedJson.tien !== null &&
+      String(parsedJson.tien).trim() !== "" &&
+      Number.isFinite(Number(parsedJson.tien))
+        ? Number(parsedJson.tien)
+        : null;
+    const scannedViTri = parsedJson?.vi_tri ? String(parsedJson.vi_tri).trim() : null;
+    const scannedNotes = parsedJson?.ghi_chu ? String(parsedJson.ghi_chu).trim() : "";
+
+    const primaryValue =
+      qrTarget === "barcode" ? scannedBarcode || code || trimmed : scannedMaSo || code || trimmed;
+
+    setEditing((prev) => {
+      const base = prev ?? emptyForm();
+      const next: Partial<Book> = { ...base };
+
+      if (qrTarget === "barcode") {
+        next.barcode = primaryValue;
+        if (scannedMaSo && !next.ma_so_sach?.trim()) next.ma_so_sach = scannedMaSo;
+      } else {
+        next.ma_so_sach = primaryValue;
+        if (scannedBarcode && !next.barcode?.trim()) next.barcode = scannedBarcode;
+      }
+
+      if (scannedTitle && !next.ten_sach?.trim()) next.ten_sach = scannedTitle;
+      if (scannedAuthor && !next.tac_gia?.trim()) next.tac_gia = scannedAuthor;
+      if (scannedPublisher && !next.xuat_ban_noi?.trim()) next.xuat_ban_noi = scannedPublisher;
+      if (scannedYear && !next.xuat_ban_nam) next.xuat_ban_nam = scannedYear;
+      if (scannedSize && !next.so_luong_kho?.trim()) next.so_luong_kho = scannedSize;
+      if (scannedPages && !next.so_luong_trang) next.so_luong_trang = scannedPages;
+      if (scannedPrice !== null && (next.tien === undefined || next.tien === null)) {
+        next.tien = scannedPrice;
+      }
+      if (scannedViTri && !next.vi_tri) next.vi_tri = scannedViTri;
+      if (scannedNotes && !next.ghi_chu?.trim()) next.ghi_chu = scannedNotes;
+
+      return next;
+    });
+
+    const normalizedPrimary = primaryValue.trim().toLowerCase();
+    const existingMatch = books.find((b) => {
+      if (b.id === editing?.id) return false;
+      if (qrTarget === "barcode") {
+        return (b.barcode || "").trim().toLowerCase() === normalizedPrimary;
+      }
+      return (b.ma_so_sach || "").trim().toLowerCase() === normalizedPrimary;
+    });
+
+    if (existingMatch) {
+      toast.warning(
+        `Đã điền mã "${primaryValue}", lưu ý mã này trùng với sách "${existingMatch.ten_sach}" đã có trong sổ`,
+      );
+    } else {
+      toast.success(
+        qrTarget === "barcode"
+          ? `Đã quét mã barcode: ${primaryValue}`
+          : `Đã quét mã số sách: ${primaryValue}`,
+      );
+    }
+  }
+
   async function save() {
     const ma_so_sach = editing?.ma_so_sach?.trim() || "";
     const ten_sach = editing?.ten_sach?.trim() || "";
@@ -496,7 +621,7 @@ function SachPage() {
       key: "tien",
       label: "Tiền (VNĐ)",
       aliases: ["Giá tiền", "Tiền"],
-      transform: (v) => (v ? Number(v) : null),
+      transform: (v) => parseVndNumber(v),
     },
     {
       key: "ngay_vao_so",
@@ -613,11 +738,23 @@ function SachPage() {
                   <Label>
                     Mã số sách <span className="text-destructive">*</span>
                   </Label>
-                  <Input
-                    placeholder="vd: MS-001, SHCM-01..."
-                    value={editing?.ma_so_sach ?? ""}
-                    onChange={(e) => setEditing({ ...editing, ma_so_sach: e.target.value })}
-                  />
+                  <div className="flex gap-1.5">
+                    <Input
+                      placeholder="vd: MS-001, SHCM-01..."
+                      value={editing?.ma_so_sach ?? ""}
+                      onChange={(e) => setEditing({ ...editing, ma_so_sach: e.target.value })}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="shrink-0"
+                      title="Quét QR / mã vạch vào Mã số sách"
+                      onClick={() => openQrScannerFor("ma_so_sach")}
+                    >
+                      <QrCode className="h-4 w-4 text-primary" />
+                    </Button>
+                  </div>
                   <p className="text-[11px] text-muted-foreground">
                     Mã số đăng ký / mã quản lý sách (bắt buộc, không trùng).
                   </p>
@@ -627,13 +764,25 @@ function SachPage() {
                     <Barcode className="h-3.5 w-3.5 text-muted-foreground" />
                     Mã barcode
                   </Label>
-                  <Input
-                    placeholder="Quét hoặc nhập mã vạch (tùy chọn)..."
-                    value={editing?.barcode ?? ""}
-                    onChange={(e) => setEditing({ ...editing, barcode: e.target.value })}
-                  />
+                  <div className="flex gap-1.5">
+                    <Input
+                      placeholder="Quét hoặc nhập mã vạch (tùy chọn)..."
+                      value={editing?.barcode ?? ""}
+                      onChange={(e) => setEditing({ ...editing, barcode: e.target.value })}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="shrink-0 gap-1.5 px-2.5"
+                      title="Mở camera quét mã QR / Barcode"
+                      onClick={() => openQrScannerFor("barcode")}
+                    >
+                      <QrCode className="h-4 w-4 text-primary" />
+                      <span className="text-xs font-medium">Quét QR</span>
+                    </Button>
+                  </div>
                   <p className="text-[11px] text-muted-foreground">
-                    Trường không bắt buộc (dùng cho máy quét mã vạch).
+                    Bấm Quét QR để quét bằng camera / ảnh hoặc dùng máy quét mã vạch.
                   </p>
                 </div>
                 <div className="space-y-1.5">
@@ -730,13 +879,14 @@ function SachPage() {
                 <div className="space-y-1.5">
                   <Label>Tiền sách (VNĐ)</Label>
                   <Input
-                    type="number"
-                    placeholder="150000"
-                    value={editing?.tien ?? ""}
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="150.000"
+                    value={formatVndDots(editing?.tien)}
                     onChange={(e) =>
                       setEditing({
                         ...editing,
-                        tien: e.target.value ? Number(e.target.value) : null,
+                        tien: parseVndNumber(e.target.value),
                       })
                     }
                   />
@@ -775,6 +925,20 @@ function SachPage() {
               </DialogFooter>
             </DialogContent>
           </Dialog>
+
+          <BookQrScannerDialog
+            open={qrScannerOpen}
+            onOpenChange={setQrScannerOpen}
+            onScanned={handleBookFormQrScanned}
+            defaultBatchMode={false}
+            allowBatchToggle={false}
+            title={qrTarget === "barcode" ? "Quét mã QR / Barcode sách" : "Quét mã QR / Mã số sách"}
+            description={
+              qrTarget === "barcode"
+                ? "Đưa mã QR hoặc mã vạch trên sách vào khung camera (hoặc chọn ảnh) để tự động điền vào ô Mã barcode."
+                : "Đưa mã QR hoặc mã vạch vào khung camera để tự động điền vào ô Mã số sách."
+            }
+          />
         </div>
       </div>
 
@@ -1271,7 +1435,7 @@ function SachPage() {
                       </div>
                     </TableCell>
                     <TableCell className="font-semibold text-emerald-700">
-                      {b.tien ? `${b.tien.toLocaleString("vi-VN")} đ` : "—"}
+                      {b.tien ? `${formatVndDots(b.tien)} đ` : "—"}
                     </TableCell>
                     <TableCell className="max-w-xs text-xs text-muted-foreground leading-relaxed whitespace-pre-wrap">
                       {b.ghi_chu || "—"}
@@ -1473,7 +1637,7 @@ function SachPage() {
                     Vào sổ: {formatDateVN(b.ngay_vao_so)}
                   </span>
                   <span className="font-bold text-sm text-emerald-700">
-                    {b.tien ? `${b.tien.toLocaleString("vi-VN")} đ` : "—"}
+                    {b.tien ? `${formatVndDots(b.tien)} đ` : "—"}
                   </span>
                 </div>
               </CardContent>

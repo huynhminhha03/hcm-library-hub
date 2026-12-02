@@ -162,7 +162,7 @@ function CapPhatBaoPage() {
       const { data } = await db.from("don_vi").select("*");
       const list = (data as DonVi[]) || [];
       if (list.length === 0) {
-        await db.from("don_vi").insert(INITIAL_DON_VI_DATA);
+        await db.from("don_vi").upsert(INITIAL_DON_VI_DATA, { onConflict: "ten" });
         const refetched = await db.from("don_vi").select("*");
         return (refetched.data as DonVi[]) || INITIAL_DON_VI_DATA;
       }

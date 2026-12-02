@@ -1,13 +1,38 @@
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 export type Database = {
-  // Allows to automatically instantiate createClient with right options
-  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
     PostgrestVersion: "14.5";
   };
   public: {
     Tables: {
+      admin_config: {
+        Row: {
+          admin_email: string;
+          admin_user_id: string;
+          created_at: string;
+          display_name: string;
+          id: boolean;
+          updated_at: string;
+        };
+        Insert: {
+          admin_email: string;
+          admin_user_id: string;
+          created_at?: string;
+          display_name?: string;
+          id?: boolean;
+          updated_at?: string;
+        };
+        Update: {
+          admin_email?: string;
+          admin_user_id?: string;
+          created_at?: string;
+          display_name?: string;
+          id?: boolean;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       bao: {
         Row: {
           created_at: string;
@@ -34,10 +59,12 @@ export type Database = {
       };
       books: {
         Row: {
+          barcode: string | null;
           created_at: string;
           created_by: string | null;
           ghi_chu: string | null;
           id: string;
+          ma_so_sach: string | null;
           ngay_vao_so: string;
           so_luong_kho: string | null;
           so_luong_trang: number | null;
@@ -46,14 +73,17 @@ export type Database = {
           ten_sach: string;
           tien: number | null;
           updated_at: string;
+          vi_tri: string | null;
           xuat_ban_nam: number | null;
           xuat_ban_noi: string | null;
         };
         Insert: {
+          barcode?: string | null;
           created_at?: string;
           created_by?: string | null;
           ghi_chu?: string | null;
           id?: string;
+          ma_so_sach?: string | null;
           ngay_vao_so?: string;
           so_luong_kho?: string | null;
           so_luong_trang?: number | null;
@@ -62,14 +92,17 @@ export type Database = {
           ten_sach: string;
           tien?: number | null;
           updated_at?: string;
+          vi_tri?: string | null;
           xuat_ban_nam?: number | null;
           xuat_ban_noi?: string | null;
         };
         Update: {
+          barcode?: string | null;
           created_at?: string;
           created_by?: string | null;
           ghi_chu?: string | null;
           id?: string;
+          ma_so_sach?: string | null;
           ngay_vao_so?: string;
           so_luong_kho?: string | null;
           so_luong_trang?: number | null;
@@ -78,6 +111,7 @@ export type Database = {
           ten_sach?: string;
           tien?: number | null;
           updated_at?: string;
+          vi_tri?: string | null;
           xuat_ban_nam?: number | null;
           xuat_ban_noi?: string | null;
         };
@@ -120,6 +154,27 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
+      };
+      don_vi: {
+        Row: {
+          created_at: string;
+          id: string;
+          ten: string;
+          updated_at: string;
+        };
+        Insert: {
+          created_at?: string;
+          id?: string;
+          ten: string;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          ten?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
       };
       hoat_dong: {
         Row: {
@@ -168,6 +223,8 @@ export type Database = {
           ho_ten: string;
           id: string;
           ky_ten: string | null;
+          ma_so_sach: string | null;
+          ma_the: string | null;
           stt: number;
           ten_sach: string;
           thoi_gian_muon: string | null;
@@ -181,6 +238,8 @@ export type Database = {
           ho_ten: string;
           id?: string;
           ky_ten?: string | null;
+          ma_so_sach?: string | null;
+          ma_the?: string | null;
           stt: number;
           ten_sach: string;
           thoi_gian_muon?: string | null;
@@ -194,6 +253,8 @@ export type Database = {
           ho_ten?: string;
           id?: string;
           ky_ten?: string | null;
+          ma_so_sach?: string | null;
+          ma_the?: string | null;
           stt?: number;
           ten_sach?: string;
           thoi_gian_muon?: string | null;
@@ -211,12 +272,14 @@ export type Database = {
           file_url: string;
           ghi_chu: string | null;
           gio_phat: string | null;
-          kich_hoat_tu_dong: boolean | null;
           id: string;
+          kich_hoat_tu_dong: boolean | null;
           nam: number;
+          storage_path: string | null;
           thang: number;
           tieu_de: string;
           tuan: number;
+          updated_at: string;
         };
         Insert: {
           cloudinary_public_id?: string | null;
@@ -226,12 +289,14 @@ export type Database = {
           file_url: string;
           ghi_chu?: string | null;
           gio_phat?: string | null;
-          kich_hoat_tu_dong?: boolean | null;
           id?: string;
+          kich_hoat_tu_dong?: boolean | null;
           nam: number;
+          storage_path?: string | null;
           thang: number;
           tieu_de: string;
           tuan: number;
+          updated_at?: string;
         };
         Update: {
           cloudinary_public_id?: string | null;
@@ -241,12 +306,56 @@ export type Database = {
           file_url?: string;
           ghi_chu?: string | null;
           gio_phat?: string | null;
-          kich_hoat_tu_dong?: boolean | null;
           id?: string;
+          kich_hoat_tu_dong?: boolean | null;
           nam?: number;
+          storage_path?: string | null;
           thang?: number;
           tieu_de?: string;
           tuan?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      thuyet_minh_videos: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          file_name: string;
+          file_size: number;
+          id: string;
+          mime_type: string;
+          mo_ta: string;
+          storage_path: string;
+          tieu_de: string;
+          updated_at: string;
+          video_url: string | null;
+        };
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          file_name: string;
+          file_size?: number;
+          id?: string;
+          mime_type?: string;
+          mo_ta?: string;
+          storage_path: string;
+          tieu_de: string;
+          updated_at?: string;
+          video_url?: string | null;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          file_name?: string;
+          file_size?: number;
+          id?: string;
+          mime_type?: string;
+          mo_ta?: string;
+          storage_path?: string;
+          tieu_de?: string;
+          updated_at?: string;
+          video_url?: string | null;
         };
         Relationships: [];
       };
@@ -254,52 +363,76 @@ export type Database = {
         Row: {
           created_at: string;
           created_by: string | null;
+          danh_sach_cap_phat: Json | null;
+          don_vi_nhan: string | null;
           ghi_chu: string | null;
           id: string;
+          lich_su_cap_phat: Json | null;
           nam_nhan: number | null;
           nien_han: number | null;
           so_luong: number;
+          so_the_tai_san: string | null;
           stt: number;
           ten_vat_tu: string;
           tinh_trang: number;
-          don_vi_nhan: string | null;
-          danh_sach_cap_phat: any | null;
-          lich_su_cap_phat: any | null;
-          so_the_tai_san: string | null;
           updated_at: string;
         };
         Insert: {
           created_at?: string;
           created_by?: string | null;
+          danh_sach_cap_phat?: Json | null;
+          don_vi_nhan?: string | null;
           ghi_chu?: string | null;
           id?: string;
+          lich_su_cap_phat?: Json | null;
           nam_nhan?: number | null;
           nien_han?: number | null;
           so_luong?: number;
+          so_the_tai_san?: string | null;
           stt: number;
           ten_vat_tu: string;
           tinh_trang?: number;
-          don_vi_nhan?: string | null;
-          danh_sach_cap_phat?: any | null;
-          lich_su_cap_phat?: any | null;
-          so_the_tai_san?: string | null;
           updated_at?: string;
         };
         Update: {
           created_at?: string;
           created_by?: string | null;
+          danh_sach_cap_phat?: Json | null;
+          don_vi_nhan?: string | null;
           ghi_chu?: string | null;
           id?: string;
+          lich_su_cap_phat?: Json | null;
           nam_nhan?: number | null;
           nien_han?: number | null;
           so_luong?: number;
+          so_the_tai_san?: string | null;
           stt?: number;
           ten_vat_tu?: string;
           tinh_trang?: number;
-          don_vi_nhan?: string | null;
-          danh_sach_cap_phat?: any | null;
-          lich_su_cap_phat?: any | null;
-          so_the_tai_san?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      vi_tri: {
+        Row: {
+          created_at: string;
+          ghi_chu: string | null;
+          id: string;
+          ten: string;
+          updated_at: string;
+        };
+        Insert: {
+          created_at?: string;
+          ghi_chu?: string | null;
+          id?: string;
+          ten: string;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          ghi_chu?: string | null;
+          id?: string;
+          ten?: string;
           updated_at?: string;
         };
         Relationships: [];
@@ -309,7 +442,18 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
-      [_ in never]: never;
+      claim_initial_admin: {
+        Args: { p_display_name?: string };
+        Returns: Database["public"]["Tables"]["admin_config"]["Row"];
+      };
+      has_admin_configured: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
+      is_admin: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
     };
     Enums: {
       [_ in never]: never;
@@ -321,7 +465,6 @@ export type Database = {
 };
 
 type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">;
-
 type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">];
 
 export type Tables<

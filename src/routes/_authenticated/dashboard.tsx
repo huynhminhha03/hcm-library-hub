@@ -46,13 +46,64 @@ import {
   restoreSystemBackup,
 } from "@/lib/backup";
 import { toast } from "sonner";
-import { startOfWeek, endOfWeek, startOfMonth, endOfMonth, format } from "date-fns";
+import { startOfWeek, endOfWeek, startOfMonth, endOfMonth, getWeekOfMonth, format } from "date-fns";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
 });
 
 type Timeframe = "all" | "week" | "month";
+
+interface DashboardMuonTraRow {
+  id: string;
+  ho_ten: string;
+  ten_sach: string;
+  thoi_gian_muon?: string | null;
+  thoi_gian_tra?: string | null;
+}
+
+interface DashboardHoatDongRow {
+  id: string;
+  noi_dung: string;
+  thoi_gian?: string | null;
+  quan_so?: number | null;
+  ket_qua?: string | null;
+}
+
+interface DashboardCapPhatBaoRow {
+  id: string;
+  ngay_dang_ky?: string | null;
+}
+
+interface DashboardPhatThanhRow {
+  id: string;
+  tuan: number;
+  thang: number;
+  nam: number;
+  created_at?: string | null;
+}
+
+function getCurrentPhatThanhPeriod(now: Date = new Date()) {
+  return {
+    tuan: Math.min(5, Math.max(1, getWeekOfMonth(now, { weekStartsOn: 1 }))),
+    thang: now.getMonth() + 1,
+    nam: now.getFullYear(),
+  };
+}
+
+function parseDateForLocalTimeframe(dateStr: string): Date | null {
+  const trimmed = dateStr.trim();
+  if (!trimmed) return null;
+
+  // Date-only YYYY-MM-DD (avoid UTC midnight shifting the calendar day across timezones)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    const [y, m, day] = trimmed.split("-").map(Number);
+    return new Date(y, m - 1, day, 12, 0, 0, 0);
+  }
+
+  const parsed = new Date(trimmed);
+  return isNaN(parsed.getTime()) ? null : parsed;
+}
 
 function isDateInTimeframe(
   dateStr: string | null | undefined,
@@ -63,12 +114,8 @@ function isDateInTimeframe(
   if (!dateStr) return false;
 
   try {
-    let clean = dateStr.trim();
-    if (clean.includes(" ")) clean = clean.split(" ")[0];
-    if (clean.includes("T")) clean = clean.split("T")[0];
-
-    const d = new Date(clean);
-    if (isNaN(d.getTime())) return false;
+    const d = parseDateForLocalTimeframe(dateStr);
+    if (!d) return false;
 
     if (timeframe === "week") {
       const s = startOfWeek(now, { weekStartsOn: 1 });
@@ -139,27 +186,29 @@ function Dashboard() {
           db.from("muon_tra").select("*").order("stt", { ascending: false }),
           db.from("hoat_dong").select("*").order("stt", { ascending: false }),
           db.from("bao").select("*"),
-          db.from("cap_phat_bao").select("*").order("stt", { ascending: false }),
+          db.from("cap_phat_bao").select("*").order("ngay_dang_ky", { ascending: false }),
           db.from("phat_thanh").select("*").order("created_at", { ascending: false }),
         ]);
 
       return {
         books: booksRes.data || [],
         vatTu: vatTuRes.data || [],
-        muonTra: muonTraRes.data || [],
-        hoatDong: hoatDongRes.data || [],
+        muonTra: (muonTraRes.data || []) as unknown as DashboardMuonTraRow[],
+        hoatDong: (hoatDongRes.data || []) as unknown as DashboardHoatDongRow[],
         bao: baoRes.data || [],
-        capPhatBao: capPhatRes.data || [],
-        phatThanh: phatThanhRes.data || [],
+        capPhatBao: (capPhatRes.data || []) as unknown as DashboardCapPhatBaoRow[],
+        phatThanh: (phatThanhRes.data || []) as unknown as DashboardPhatThanhRow[],
       };
     },
   });
+
+  const currentPhatThanhPeriod = useMemo(() => getCurrentPhatThanhPeriod(now), [now]);
 
   // Filtered rows for current timeframe
   const filteredMuonTra = useMemo(() => {
     if (!systemData) return [];
     return systemData.muonTra.filter(
-      (r: any) =>
+      (r) =>
         isDateInTimeframe(r.thoi_gian_muon, timeframe, now) ||
         isDateInTimeframe(r.thoi_gian_tra, timeframe, now),
     );
@@ -167,32 +216,40 @@ function Dashboard() {
 
   const filteredHoatDong = useMemo(() => {
     if (!systemData) return [];
-    return systemData.hoatDong.filter((r: any) => isDateInTimeframe(r.thoi_gian, timeframe, now));
+    return systemData.hoatDong.filter((r) => isDateInTimeframe(r.thoi_gian, timeframe, now));
   }, [systemData, timeframe, now]);
 
   const filteredCapPhatBao = useMemo(() => {
     if (!systemData) return [];
-    return systemData.capPhatBao.filter((r: any) =>
-      isDateInTimeframe(r.ngay_cap_phat, timeframe, now),
-    );
+    return systemData.capPhatBao.filter((r) => isDateInTimeframe(r.ngay_dang_ky, timeframe, now));
   }, [systemData, timeframe, now]);
 
   const filteredPhatThanh = useMemo(() => {
     if (!systemData) return [];
-    return systemData.phatThanh.filter((r: any) => isDateInTimeframe(r.created_at, timeframe, now));
-  }, [systemData, timeframe, now]);
+    if (timeframe === "all") return systemData.phatThanh;
+    if (timeframe === "month") {
+      return systemData.phatThanh.filter(
+        (r) =>
+          Number(r.thang) === currentPhatThanhPeriod.thang &&
+          Number(r.nam) === currentPhatThanhPeriod.nam,
+      );
+    }
+    return systemData.phatThanh.filter(
+      (r) =>
+        Number(r.tuan) === currentPhatThanhPeriod.tuan &&
+        Number(r.thang) === currentPhatThanhPeriod.thang &&
+        Number(r.nam) === currentPhatThanhPeriod.nam,
+    );
+  }, [systemData, timeframe, currentPhatThanhPeriod]);
 
   // Key metrics
   const metrics = useMemo(() => {
     const totalBorrows = filteredMuonTra.length;
-    const borrowingCount = filteredMuonTra.filter((r: any) => !r.thoi_gian_tra).length;
-    const returnedCount = filteredMuonTra.filter((r: any) => !!r.thoi_gian_tra).length;
+    const borrowingCount = filteredMuonTra.filter((r) => !r.thoi_gian_tra).length;
+    const returnedCount = filteredMuonTra.filter((r) => !!r.thoi_gian_tra).length;
 
     const activityCount = filteredHoatDong.length;
-    const totalParticipants = filteredHoatDong.reduce(
-      (acc: number, r: any) => acc + (r.quan_so || 0),
-      0,
-    );
+    const totalParticipants = filteredHoatDong.reduce((acc, r) => acc + (r.quan_so || 0), 0);
 
     const capPhatBaoCount = filteredCapPhatBao.length;
     const phatThanhCount = filteredPhatThanh.length;
@@ -604,7 +661,11 @@ function Dashboard() {
         </Link>
 
         {/* Card 4: Phát thanh nội bộ */}
-        <Link to="/phat-thanh" className="block">
+        <Link
+          to="/phat-thanh"
+          search={(timeframe !== "all" ? { time: timeframe } : {}) as never}
+          className="block"
+        >
           <Card className="h-full bg-gradient-to-br from-amber-500/10 via-background to-background border-amber-500/20 shadow-sm transition hover:border-amber-500/50 hover:shadow-md cursor-pointer group">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
               <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider group-hover:text-amber-700 dark:group-hover:text-amber-400 transition-colors">
@@ -619,7 +680,13 @@ function Dashboard() {
               <div className="text-3xl font-extrabold text-amber-900 dark:text-amber-300">
                 {isLoading ? "…" : metrics.phatThanhCount}
               </div>
-              <p className="text-xs text-muted-foreground mt-2">File âm thanh phát thanh đã lưu</p>
+              <p className="text-xs text-muted-foreground mt-2">
+                {timeframe === "week"
+                  ? `Tuần ${currentPhatThanhPeriod.tuan}, Tháng ${currentPhatThanhPeriod.thang}/${currentPhatThanhPeriod.nam}`
+                  : timeframe === "month"
+                    ? `Tháng ${currentPhatThanhPeriod.thang}/${currentPhatThanhPeriod.nam}`
+                    : "File âm thanh phát thanh đã lưu"}
+              </p>
             </CardContent>
           </Card>
         </Link>
@@ -656,7 +723,7 @@ function Dashboard() {
               </div>
             ) : (
               <div className="space-y-3">
-                {filteredHoatDong.slice(0, 4).map((h: any) => (
+                {filteredHoatDong.slice(0, 4).map((h) => (
                   <Link
                     key={h.id}
                     to="/hoat-dong"
@@ -724,7 +791,7 @@ function Dashboard() {
               </div>
             ) : (
               <div className="space-y-3">
-                {filteredMuonTra.slice(0, 4).map((m: any) => (
+                {filteredMuonTra.slice(0, 4).map((m) => (
                   <Link
                     key={m.id}
                     to="/muon-tra"

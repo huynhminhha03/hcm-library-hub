@@ -6,6 +6,7 @@ import { BookQrScannerDialog } from "@/components/book-qr-scanner-dialog";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -254,6 +255,7 @@ export function MuonNhieuSachTab({
               placeholder="Ví dụ: Trung uý Nguyễn Văn A"
               value={hoTen}
               onChange={(e) => setHoTen(e.target.value)}
+              className="h-10 text-sm"
             />
           </div>
 
@@ -267,7 +269,7 @@ export function MuonNhieuSachTab({
                 placeholder="Để trống tự cấp TM-xxx"
                 value={maThe}
                 onChange={(e) => setMaThe(e.target.value)}
-                className="font-mono text-xs"
+                className="font-mono text-sm h-9"
               />
             </div>
 
@@ -277,17 +279,19 @@ export function MuonNhieuSachTab({
                 type="date"
                 value={ngayMuon}
                 onChange={(e) => setNgayMuon(e.target.value)}
-                className="text-xs"
+                className="text-sm h-9"
               />
             </div>
           </div>
 
           <div className="space-y-1.5">
             <Label className="text-xs font-semibold">Ghi chú chung</Label>
-            <Input
+            <Textarea
+              rows={2}
               placeholder="Mục đích mượn, thời hạn dự kiến..."
               value={ghiChuChung}
               onChange={(e) => setGhiChuChung(e.target.value)}
+              className="min-h-[64px] text-sm leading-relaxed resize-y"
             />
           </div>
 
@@ -500,7 +504,8 @@ export function MuonNhieuSachTab({
                         <Trash2 className="h-4 w-4" />
                       </Button>
                     </div>
-                    <Input
+                    <Textarea
+                      rows={2}
                       placeholder="Ghi chú riêng cho cuốn này (tùy chọn)..."
                       value={item.ghi_chu}
                       onChange={(e) =>
@@ -510,7 +515,7 @@ export function MuonNhieuSachTab({
                           ),
                         )
                       }
-                      className="h-8 text-xs bg-muted/20"
+                      className="min-h-[54px] text-sm bg-muted/20 leading-relaxed resize-y"
                     />
                   </div>
                 );

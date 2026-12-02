@@ -163,6 +163,8 @@ function VatTuPage() {
   // History dialog state
   const [historyOpen, setHistoryOpen] = useState(false);
   const [selectedHistoryItem, setSelectedHistoryItem] = useState<V | null>(null);
+  const [confirmDeleteHistoryIdx, setConfirmDeleteHistoryIdx] = useState<number | null>(null);
+  const [deletingHistory, setDeletingHistory] = useState(false);
 
   // Filter states
   const [search, setSearch] = useState("");
@@ -309,10 +311,19 @@ function VatTuPage() {
     // Clean up allocations list
     const cleanAllocations: UnitAllocation[] = (editing.danh_sach_cap_phat || [])
       .map((u) => ({
-        don_vi: u.don_vi ? u.don_vi.trim() : "",
+        don_vi: u.don_vi ? u.don_vi.trim().replace(/\s+/g, " ") : "",
         so_luong: Math.max(1, Number(u.so_luong || 1)),
       }))
       .filter((u) => u.don_vi !== "");
+
+    const seenAllocUnits = new Set<string>();
+    for (const alloc of cleanAllocations) {
+      const norm = alloc.don_vi.toLowerCase();
+      if (seenAllocUnits.has(norm)) {
+        return toast.error(`Đơn vị "${alloc.don_vi}" bị trùng trong danh sách phân bổ`);
+      }
+      seenAllocUnits.add(norm);
+    }
 
     // Generate summary unit string e.g. "c1 (2), c2 (2)" or "c2"
     const summaryUnitStr =
@@ -327,6 +338,17 @@ function VatTuPage() {
         : null;
 
     const cardNo = editing.so_the_tai_san ? editing.so_the_tai_san.trim() : null;
+    if (cardNo) {
+      const isDuplicateCard = rows.some(
+        (r) =>
+          r.id !== editing.id &&
+          (r.so_the_tai_san || "").trim().toLowerCase() === cardNo.toLowerCase(),
+      );
+      if (isDuplicateCard) {
+        return toast.error(`Số thẻ TS "${cardNo}" đã tồn tại trong danh sách vật tư`);
+      }
+    }
+
     const nowStr = format(new Date(), "dd/MM/yyyy HH:mm");
 
     let payload = {
@@ -386,6 +408,73 @@ function VatTuPage() {
     qc.invalidateQueries({ queryKey: ["vat_tu"] });
   }
 
+  async function handleDeleteHistoryEntry(entryIndex: number) {
+    if (!selectedHistoryItem) return;
+    const currentHistory = selectedHistoryItem.lich_su_cap_phat || [];
+    if (entryIndex < 0 || entryIndex >= currentHistory.length) return;
+
+    const nextHistory = currentHistory.filter((_, idx) => idx !== entryIndex);
+    const isDeletingLatest = entryIndex === currentHistory.length - 1;
+
+    let nextDonViNhan = selectedHistoryItem.don_vi_nhan;
+    let nextDanhSachCapPhat = selectedHistoryItem.danh_sach_cap_phat;
+
+    // If removing the latest ("Hiện tại") entry and a previous milestone remains,
+    // roll back current unit allocation to match that previous milestone.
+    if (isDeletingLatest && nextHistory.length > 0) {
+      const prevEntry = nextHistory[nextHistory.length - 1];
+      if (!prevEntry.don_vi || prevEntry.don_vi.trim().toLowerCase() === "thu hồi") {
+        nextDonViNhan = null;
+        nextDanhSachCapPhat = null;
+      } else {
+        nextDonViNhan = prevEntry.don_vi;
+        const parsed = parseAllocationString(prevEntry.don_vi);
+        if (
+          parsed &&
+          parsed.length === 1 &&
+          !/[:()]/.test(prevEntry.don_vi) &&
+          selectedHistoryItem.so_luong > 1
+        ) {
+          parsed[0].so_luong = selectedHistoryItem.so_luong;
+        }
+        nextDanhSachCapPhat = parsed;
+      }
+    }
+
+    setDeletingHistory(true);
+    try {
+      const nextHistoryValue = nextHistory.length > 0 ? nextHistory : null;
+      const { error } = await db
+        .from("vat_tu")
+        .update({
+          lich_su_cap_phat: nextHistoryValue,
+          don_vi_nhan: nextDonViNhan,
+          danh_sach_cap_phat: nextDanhSachCapPhat,
+        })
+        .eq("id", selectedHistoryItem.id);
+
+      if (error) throw error;
+
+      setSelectedHistoryItem({
+        ...selectedHistoryItem,
+        lich_su_cap_phat: nextHistoryValue,
+        don_vi_nhan: nextDonViNhan,
+        danh_sach_cap_phat: nextDanhSachCapPhat,
+      });
+      setConfirmDeleteHistoryIdx(null);
+      qc.invalidateQueries({ queryKey: ["vat_tu"] });
+      toast.success(
+        isDeletingLatest && nextHistory.length > 0
+          ? "Đã xoá mốc lịch sử và hoàn tác đơn vị hiện tại về mốc trước đó"
+          : "Đã xoá mốc lịch sử luân chuyển",
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Không thể xoá mốc lịch sử");
+    } finally {
+      setDeletingHistory(false);
+    }
+  }
+
   function doExport() {
     exportToExcel(
       filteredRows.map((r) => ({
@@ -439,7 +528,9 @@ function VatTuPage() {
     {
       key: "so_the_tai_san",
       label: "Số thẻ tài sản",
-      aliases: ["Số thẻ", "Mã tài sản", "Thẻ tài sản"],
+      aliases: ["Số thẻ TS", "Số thẻ", "Mã tài sản", "Thẻ tài sản"],
+      transform: (v) =>
+        v !== undefined && v !== null && String(v).trim() !== "" ? String(v).trim() : null,
     },
     {
       key: "don_vi_nhan",
@@ -483,11 +574,33 @@ function VatTuPage() {
     { key: "ghi_chu", label: "Ghi chú", aliases: ["Ghi chú"] },
   ];
 
-  async function handleImportVatTu(importedRows: Record<string, any>[]) {
+  async function handleImportVatTu(importedRows: Record<string, unknown>[]) {
+    const existingCards = new Set(
+      rows.map((r) => (r.so_the_tai_san || "").trim().toLowerCase()).filter(Boolean),
+    );
+    const seenCards = new Set<string>();
+    const uniqueRows: Record<string, unknown>[] = [];
+    let skippedCount = 0;
+
+    for (const r of importedRows) {
+      const cardNo = r.so_the_tai_san ? String(r.so_the_tai_san).trim() : "";
+      const normCard = cardNo.toLowerCase();
+      if (normCard && (existingCards.has(normCard) || seenCards.has(normCard))) {
+        skippedCount++;
+        continue;
+      }
+      if (normCard) seenCards.add(normCard);
+      uniqueRows.push(r);
+    }
+
+    if (uniqueRows.length === 0) {
+      return { importedCount: 0, skippedCount };
+    }
+
     const currentMaxStt = rows.reduce((max, r) => Math.max(max, r.stt || 0), 0);
     const nowStr = format(new Date(), "dd/MM/yyyy HH:mm");
 
-    const toInsert = importedRows.map((r, idx) => {
+    const toInsert = uniqueRows.map((r, idx) => {
       const unitRaw = r.don_vi_nhan ? String(r.don_vi_nhan).trim() : null;
       const cardNo = r.so_the_tai_san ? String(r.so_the_tai_san).trim() : null;
       const allocList = parseAllocationString(unitRaw);
@@ -510,6 +623,7 @@ function VatTuPage() {
     const { error } = await db.from("vat_tu").insert(toInsert);
     if (error) throw error;
     qc.invalidateQueries({ queryKey: ["vat_tu"] });
+    return { importedCount: toInsert.length, skippedCount };
   }
 
   // Calculate current total allocated for editing form
@@ -532,6 +646,11 @@ function VatTuPage() {
             sampleData={sampleVatTuData}
             columns={vatTuImportColumns}
             onImport={handleImportVatTu}
+            duplicateCheck={{
+              key: "so_the_tai_san",
+              existingValues: rows.map((r) => r.so_the_tai_san || "").filter(Boolean),
+              label: "Trùng số thẻ TS",
+            }}
           />
           <Button variant="outline" onClick={doExport}>
             <FileDown className="mr-2 h-4 w-4" />
@@ -581,6 +700,17 @@ function VatTuPage() {
                       value={editing?.so_the_tai_san ?? ""}
                       onChange={(e) => setEditing({ ...editing, so_the_tai_san: e.target.value })}
                     />
+                    {editing?.so_the_tai_san?.trim() &&
+                      rows.some(
+                        (r) =>
+                          r.id !== editing?.id &&
+                          (r.so_the_tai_san || "").trim().toLowerCase() ===
+                            editing.so_the_tai_san?.trim().toLowerCase(),
+                      ) && (
+                        <p className="text-[11px] font-medium text-destructive">
+                          Số thẻ TS &ldquo;{editing.so_the_tai_san.trim()}&rdquo; đã tồn tại!
+                        </p>
+                      )}
                   </div>
                 </div>
 
@@ -765,8 +895,14 @@ function VatTuPage() {
       </div>
 
       {/* History Timeline Dialog */}
-      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
-        <DialogContent className="max-w-md">
+      <Dialog
+        open={historyOpen}
+        onOpenChange={(v) => {
+          setHistoryOpen(v);
+          if (!v) setConfirmDeleteHistoryIdx(null);
+        }}
+      >
+        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-lg">
               <Building2 className="h-5 w-5 text-primary shrink-0" />
@@ -807,7 +943,7 @@ function VatTuPage() {
                           variant="secondary"
                           className="bg-primary/10 text-primary border-primary/20 font-bold text-xs"
                         >
-                          {u.don_vi}: {u.so_luong}
+                          {u.don_vi}
                         </Badge>
                       ))}
                     </div>
@@ -858,16 +994,17 @@ function VatTuPage() {
                   <div className="relative pl-4 space-y-3 before:absolute before:left-1.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-muted-foreground/20">
                     {selectedHistoryItem.lich_su_cap_phat.map((h, idx) => {
                       const isCurrent = idx === selectedHistoryItem.lich_su_cap_phat!.length - 1;
+                      const isConfirming = confirmDeleteHistoryIdx === idx;
                       return (
-                        <div key={idx} className="relative flex flex-col gap-0.5">
+                        <div key={idx} className="relative flex flex-col gap-1 group">
                           <span
-                            className={`absolute -left-[19px] top-1 h-2.5 w-2.5 rounded-full border-2 bg-background ${
+                            className={`absolute -left-[19px] top-1.5 h-2.5 w-2.5 rounded-full border-2 bg-background ${
                               isCurrent ? "border-primary bg-primary" : "border-muted-foreground/40"
                             }`}
                           />
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-sm text-foreground flex items-center gap-1.5">
-                              {h.don_vi}
+                            <span className="font-bold text-sm text-foreground flex items-center gap-1.5 min-w-0 flex-wrap">
+                              <span className="break-words">{h.don_vi}</span>
                               {isCurrent && (
                                 <Badge className="text-[10px] py-0 h-4 bg-emerald-500/10 text-emerald-700 border-emerald-300">
                                   Hiện tại
@@ -879,14 +1016,60 @@ function VatTuPage() {
                                 </Badge>
                               )}
                             </span>
-                            <span className="text-xs text-muted-foreground font-mono">
-                              {h.ngay_thay_doi}
-                            </span>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <span className="text-xs text-muted-foreground font-mono">
+                                {h.ngay_thay_doi}
+                              </span>
+                              {!isConfirming && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-6 w-6 text-muted-foreground/70 hover:text-destructive hover:bg-destructive/10"
+                                  title="Xoá mốc lịch sử này"
+                                  disabled={deletingHistory}
+                                  onClick={() => setConfirmDeleteHistoryIdx(idx)}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </Button>
+                              )}
+                            </div>
                           </div>
                           {h.ghi_chu && (
                             <p className="text-xs text-muted-foreground italic mt-0.5">
                               {h.ghi_chu}
                             </p>
+                          )}
+                          {isConfirming && (
+                            <div className="mt-1 flex items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-xs">
+                              <span className="text-destructive font-medium">
+                                {isCurrent && selectedHistoryItem.lich_su_cap_phat!.length > 1
+                                  ? "Xoá mốc hiện tại và lùi về mốc trước?"
+                                  : "Xoá mốc lịch sử này?"}
+                              </span>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-6 px-2 text-xs"
+                                  disabled={deletingHistory}
+                                  onClick={() => setConfirmDeleteHistoryIdx(null)}
+                                >
+                                  Huỷ
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="destructive"
+                                  className="h-6 px-2 text-xs"
+                                  disabled={deletingHistory}
+                                  onClick={() => handleDeleteHistoryEntry(idx)}
+                                >
+                                  Xoá
+                                </Button>
+                              </div>
+                            </div>
                           )}
                         </div>
                       );
@@ -1102,7 +1285,7 @@ function VatTuPage() {
                               variant="secondary"
                               className="bg-primary/10 text-primary border-primary/20 font-semibold text-[11px] py-0.5 px-2"
                             >
-                              {u.don_vi}: <span className="font-bold ml-1">{u.so_luong}</span>
+                              {u.don_vi}
                             </Badge>
                           ))}
                           <Button

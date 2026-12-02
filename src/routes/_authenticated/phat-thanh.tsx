@@ -1,5 +1,6 @@
-import { useState, useMemo, useRef } from "react";
+import { useState, useMemo, useRef, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { getWeekOfMonth } from "date-fns";
 import { db } from "@/lib/db";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -61,13 +62,33 @@ import {
   BellRing,
   List,
   LayoutGrid,
+  Monitor,
+  Minimize2,
 } from "lucide-react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useAudioScheduler } from "@/components/AudioScheduler";
+import {
+  deleteBroadcastAudioFromSupabase,
+  resolveBroadcastAudioUrl,
+  uploadBroadcastAudioToSupabase,
+} from "@/lib/audio-storage";
 import { SortConfig, sortItems, toggleSort } from "@/lib/sort";
 import { SortableTableHead, SortSelectControl, SortOption } from "@/components/sortable-table-head";
 
-export const Route = createFileRoute("/_authenticated/phat-thanh")({ component: PhatThanhPage });
+type PhatThanhSearch = {
+  time?: "week" | "month";
+};
+
+export const Route = createFileRoute("/_authenticated/phat-thanh")({
+  validateSearch: (search: Record<string, unknown>): PhatThanhSearch => ({
+    time: search.time === "week" || search.time === "month" ? search.time : undefined,
+  }),
+  component: PhatThanhPage,
+});
+
+function getCurrentWeekOfMonth(date: Date = new Date()): number {
+  return Math.min(5, Math.max(1, getWeekOfMonth(date, { weekStartsOn: 1 })));
+}
 
 type PT = {
   id: string;
@@ -79,6 +100,7 @@ type PT = {
   kich_hoat_tu_dong?: boolean | null;
   file_url: string;
   file_name: string | null;
+  storage_path?: string | null;
   ghi_chu: string | null;
   created_at: string;
 };
@@ -119,13 +141,14 @@ const PHAT_THANH_SORT_OPTIONS: SortOption<PhatThanhSortKey>[] = [
 
 function PhatThanhPage() {
   const qc = useQueryClient();
+  const routeSearch = Route.useSearch();
   const { playTrack } = useAudioScheduler();
 
   const [open, setOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"table" | "grid">("table");
   const [uploading, setUploading] = useState(false);
   const [tieu_de, setTieuDe] = useState("");
-  const [tuan, setTuan] = useState(1);
+  const [tuan, setTuan] = useState(() => getCurrentWeekOfMonth());
   const [thang, setThang] = useState(now.getMonth() + 1);
   const [nam, setNam] = useState(now.getFullYear());
   const [gio_phat, setGioPhat] = useState("");
@@ -182,17 +205,71 @@ function PhatThanhPage() {
 
   // Filter states
   const [search, setSearch] = useState("");
-  const [filterTuan, setFilterTuan] = useState<string>("all");
-  const [filterThang, setFilterThang] = useState<number>(now.getMonth() + 1);
-  const [filterNam, setFilterNam] = useState<number>(now.getFullYear());
+  const [filterTuan, setFilterTuan] = useState<string>(() =>
+    routeSearch?.time === "week" ? String(getCurrentWeekOfMonth()) : "all",
+  );
+  const [filterThang, setFilterThang] = useState<number>(() => new Date().getMonth() + 1);
+  const [filterNam, setFilterNam] = useState<number>(() => new Date().getFullYear());
   const [sort, setSort] = useState<SortConfig<PhatThanhSortKey> | null>(null);
+  const [isElectronApp, setIsElectronApp] = useState(false);
+  const [autoLaunch, setAutoLaunch] = useState(false);
+  const [isPackagedElectron, setIsPackagedElectron] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.electronAPI?.isElectron) return;
+    setIsElectronApp(true);
+    window.electronAPI
+      .getDesktopStatus?.()
+      .then((status) => {
+        if (!status) return;
+        setAutoLaunch(Boolean(status.openAtLogin));
+        setIsPackagedElectron(Boolean(status.isPackaged));
+      })
+      .catch(() => {});
+  }, []);
+
+  async function handleToggleAutoLaunch(checked: boolean) {
+    const api = typeof window !== "undefined" ? window.electronAPI : undefined;
+    if (!api?.setAutoLaunch) return;
+    const res = await api.setAutoLaunch(checked);
+    if (!res.ok) {
+      toast.info(res.message || "Không thể thay đổi chế độ tự khởi động");
+      return;
+    }
+    setAutoLaunch(res.openAtLogin);
+    toast.success(
+      res.openAtLogin
+        ? "Đã bật tự mở ứng dụng chạy ngầm khi khởi động máy"
+        : "Đã tắt tự mở ứng dụng khi khởi động máy",
+    );
+  }
+
+  useEffect(() => {
+    if (!routeSearch?.time) return;
+    const current = new Date();
+    setFilterThang(current.getMonth() + 1);
+    setFilterNam(current.getFullYear());
+    if (routeSearch.time === "week") {
+      setFilterTuan(String(getCurrentWeekOfMonth(current)));
+    } else if (routeSearch.time === "month") {
+      setFilterTuan("all");
+    }
+  }, [routeSearch?.time]);
 
   const { data: rows = [] } = useQuery({
     queryKey: ["phat_thanh", filterThang, filterNam],
     queryFn: async () => {
       const { data, error } = await db.from("phat_thanh").select("*");
       if (error) throw error;
-      return ((data as PT[]) || []).filter((r) => r.thang === filterThang && r.nam === filterNam);
+      const filtered = ((data as PT[]) || []).filter(
+        (r) => r.thang === filterThang && r.nam === filterNam,
+      );
+      return Promise.all(
+        filtered.map(async (r) => ({
+          ...r,
+          file_url: await resolveBroadcastAudioUrl(r.storage_path, r.file_url),
+        })),
+      );
     },
   });
 
@@ -242,7 +319,7 @@ function PhatThanhPage() {
     setGhiChu("");
     setGioPhat("");
     setKichHoatTuDong(true);
-    setTuan(1);
+    setTuan(getCurrentWeekOfMonth());
     if (fileRef.current) fileRef.current.value = "";
   }
 
@@ -252,7 +329,7 @@ function PhatThanhPage() {
     if (!tieu_de) return toast.error("Nhập tiêu đề phát thanh");
     setUploading(true);
     try {
-      const fileUrl = await readFileAsDataURL(file);
+      const uploaded = await uploadBroadcastAudioToSupabase(file);
       const { error } = await db.from("phat_thanh").insert({
         tieu_de: tieu_de.trim(),
         tuan,
@@ -261,10 +338,14 @@ function PhatThanhPage() {
         gio_phat: gio_phat ? gio_phat.trim() : null,
         kich_hoat_tu_dong: gio_phat ? kich_hoat_tu_dong : false,
         ghi_chu: ghi_chu || null,
-        file_url: fileUrl,
-        file_name: file.name,
+        file_url: uploaded.file_url,
+        file_name: uploaded.file_name,
+        storage_path: uploaded.storage_path,
       });
-      if (error) throw error;
+      if (error) {
+        await deleteBroadcastAudioFromSupabase(uploaded.storage_path);
+        throw error;
+      }
       toast.success(
         gio_phat
           ? `Đã tải lên & lên lịch tự động phát lúc ${gio_phat}`
@@ -326,12 +407,23 @@ function PhatThanhPage() {
 
   async function handleUpdateAudio(id: string, file: File) {
     try {
-      const fileUrl = await readFileAsDataURL(file);
+      const existing = rows.find((r) => r.id === id);
+      const uploaded = await uploadBroadcastAudioToSupabase(file);
       const { error } = await db
         .from("phat_thanh")
-        .update({ file_url: fileUrl, file_name: file.name })
+        .update({
+          file_url: uploaded.file_url,
+          file_name: uploaded.file_name,
+          storage_path: uploaded.storage_path,
+        })
         .eq("id", id);
-      if (error) throw error;
+      if (error) {
+        await deleteBroadcastAudioFromSupabase(uploaded.storage_path);
+        throw error;
+      }
+      if (existing?.storage_path && existing.storage_path !== uploaded.storage_path) {
+        await deleteBroadcastAudioFromSupabase(existing.storage_path);
+      }
       toast.success("Đã đính kèm file âm thanh thành công!");
       qc.invalidateQueries({ queryKey: ["phat_thanh"] });
     } catch (e) {
@@ -340,8 +432,12 @@ function PhatThanhPage() {
   }
 
   async function remove(id: string) {
+    const existing = rows.find((r) => r.id === id);
     const { error } = await db.from("phat_thanh").delete().eq("id", id);
     if (error) return toast.error(error.message);
+    if (existing?.storage_path) {
+      await deleteBroadcastAudioFromSupabase(existing.storage_path);
+    }
     toast.success("Đã xoá");
     qc.invalidateQueries({ queryKey: ["phat_thanh"] });
   }
@@ -852,6 +948,46 @@ function PhatThanhPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Desktop Background Scheduler Banner */}
+      {isElectronApp ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3.5 py-2.5 text-xs">
+          <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-300">
+            <Monitor className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span>
+              <strong>Chế độ chạy nền đang bật:</strong> Khi đóng cửa sổ, ứng dụng sẽ thu nhỏ xuống
+              khay hệ thống (System Tray) và tự động phát thanh đúng giờ không cần thao tác tay.
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            {isPackagedElectron && (
+              <label className="flex items-center gap-2 cursor-pointer text-foreground font-medium">
+                <Switch checked={autoLaunch} onCheckedChange={handleToggleAutoLaunch} />
+                <span>Tự mở khi bật máy</span>
+              </label>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 gap-1.5 text-xs border-emerald-600/30 text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300"
+              onClick={() => window.electronAPI?.hideToTray?.()}
+            >
+              <Minimize2 className="h-3.5 w-3.5" />
+              Thu gọn xuống khay
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3.5 py-2 text-xs text-amber-800 dark:text-amber-300">
+          <BellRing className="h-4 w-4 shrink-0 text-amber-600" />
+          <span>
+            Trên trình duyệt web, cần giữ tab này mở (có thể thu nhỏ cửa sổ) để bộ hẹn giờ phát
+            thanh hoạt động. Nếu muốn đóng cửa sổ vẫn tự phát, hãy mở bằng{" "}
+            <strong>App Desktop (Electron)</strong>.
+          </span>
+        </div>
+      )}
 
       {/* Filter Bar */}
       <Card className="p-3 sm:p-4 space-y-3 bg-muted/40">

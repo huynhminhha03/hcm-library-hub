@@ -36,15 +36,10 @@ export function ViTriSelect({
     queryFn: async () => {
       const { data, error } = await db.from("vi_tri").select("*").order("ten");
       if (error) throw error;
-      let list = (data as ViTri[]) || [];
+      const list = (data as ViTri[]) || [];
       if (list.length === 0) {
-        // seed initial vi_tri if empty
-        const inserted: ViTri[] = [];
-        for (const item of INITIAL_VI_TRI_DATA) {
-          const res = await db.from("vi_tri").insert(item);
-          if (res.data && res.data[0]) inserted.push(res.data[0] as unknown as ViTri);
-        }
-        if (inserted.length > 0) return inserted;
+        const res = await db.from("vi_tri").upsert(INITIAL_VI_TRI_DATA, { onConflict: "ten" });
+        if (res.data && Array.isArray(res.data)) return res.data as unknown as ViTri[];
       }
       return list;
     },

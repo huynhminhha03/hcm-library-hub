@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { db, INITIAL_DON_VI_DATA, type DonVi } from "@/lib/db";
+import { db, type DonVi } from "@/lib/db";
 import { generateUUID } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,7 +34,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { toast } from "sonner";
-import { Building2, Plus, Pencil, Trash2, Search, RotateCcw, List, LayoutGrid } from "lucide-react";
+import { Building2, Plus, Pencil, Trash2, Search, List, LayoutGrid } from "lucide-react";
 import { SortConfig, sortItems, toggleSort } from "@/lib/sort";
 import { SortableTableHead, SortSelectControl, SortOption } from "@/components/sortable-table-head";
 
@@ -89,19 +89,49 @@ function DonViPage() {
     });
   }, [filteredUnits, sort]);
 
+  // Helpers
+  const cleanUnitName = (name: string) => name.trim().replace(/\s+/g, " ");
+  const normalizeUnitName = (name: string) => cleanUnitName(name).toLowerCase();
+  const findDuplicateUnit = (name: string, excludeId?: string) => {
+    const norm = normalizeUnitName(name);
+    if (!norm) return null;
+    return units.find((u) => u.id !== excludeId && normalizeUnitName(u.ten) === norm) ?? null;
+  };
+
+  const addDuplicateMatch = findDuplicateUnit(unitName);
+  const editDuplicateMatch = editUnit ? findDuplicateUnit(editName, editUnit.id) : null;
+
+  const isDuplicateDbError = (err: { message?: string; code?: string }) => {
+    const msg = (err.message || "").toLowerCase();
+    return err.code === "23505" || msg.includes("duplicate") || msg.includes("unique");
+  };
+
   // Create Unit
   const handleCreateUnit = async () => {
-    if (!unitName.trim()) {
+    const cleaned = cleanUnitName(unitName);
+    if (!cleaned) {
       toast.error("Vui lòng nhập tên đơn vị (Ví dụ: Đại đội 1, Tiểu đoàn 1, Ban Tham mưu...)");
+      return;
+    }
+    const existing = findDuplicateUnit(cleaned);
+    if (existing) {
+      toast.error(`Đơn vị "${existing.ten}" đã tồn tại trong danh sách`);
       return;
     }
     try {
       const newUnit: DonVi = {
         id: generateUUID(),
-        ten: unitName.trim(),
+        ten: cleaned,
       };
-      await db.from("don_vi").insert(newUnit);
-      toast.success(`Đã thêm đơn vị "${unitName.trim()}"`);
+      const { error } = await db.from("don_vi").insert(newUnit);
+      if (error) {
+        if (isDuplicateDbError(error)) {
+          toast.error(`Đơn vị "${cleaned}" đã tồn tại trong hệ thống`);
+          return;
+        }
+        throw error;
+      }
+      toast.success(`Đã thêm đơn vị "${cleaned}"`);
       setUnitName("");
       setOpenAddDialog(false);
       qc.invalidateQueries({ queryKey: ["don_vi"] });
@@ -112,9 +142,26 @@ function DonViPage() {
 
   // Edit Unit
   const handleSaveEdit = async () => {
-    if (!editUnit || !editName.trim()) return;
+    if (!editUnit) return;
+    const cleaned = cleanUnitName(editName);
+    if (!cleaned) {
+      toast.error("Vui lòng nhập tên đơn vị");
+      return;
+    }
+    const existing = findDuplicateUnit(cleaned, editUnit.id);
+    if (existing) {
+      toast.error(`Đơn vị "${existing.ten}" đã tồn tại trong danh sách`);
+      return;
+    }
     try {
-      await db.from("don_vi").update({ ten: editName.trim() }).eq("id", editUnit.id);
+      const { error } = await db.from("don_vi").update({ ten: cleaned }).eq("id", editUnit.id);
+      if (error) {
+        if (isDuplicateDbError(error)) {
+          toast.error(`Đơn vị "${cleaned}" đã tồn tại trong hệ thống`);
+          return;
+        }
+        throw error;
+      }
       toast.success("Đã cập nhật tên đơn vị thành công");
       setOpenEditDialog(false);
       setEditUnit(null);
@@ -128,28 +175,13 @@ function DonViPage() {
   const handleDeleteUnit = async () => {
     if (!deleteTarget) return;
     try {
-      await db.from("don_vi").delete().eq("id", deleteTarget.id);
+      const { error } = await db.from("don_vi").delete().eq("id", deleteTarget.id);
+      if (error) throw error;
       toast.success(`Đã xóa đơn vị "${deleteTarget.ten}"`);
       setDeleteTarget(null);
       qc.invalidateQueries({ queryKey: ["don_vi"] });
     } catch (err: unknown) {
       toast.error("Lỗi khi xóa đơn vị: " + (err as Error).message);
-    }
-  };
-
-  // Reset to default military unit list
-  const handleResetDefault = async () => {
-    try {
-      const { data: current } = await db.from("don_vi").select("*");
-      const currentList = (current as DonVi[]) || [];
-      for (const u of currentList) {
-        await db.from("don_vi").delete().eq("id", u.id);
-      }
-      await db.from("don_vi").insert(INITIAL_DON_VI_DATA);
-      toast.success("Đã khôi phục danh sách đơn vị mặc định");
-      qc.invalidateQueries({ queryKey: ["don_vi"] });
-    } catch (err: unknown) {
-      toast.error("Lỗi khi khôi phục dữ liệu mẫu: " + (err as Error).message);
     }
   };
 
@@ -168,17 +200,6 @@ function DonViPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleResetDefault}
-            className="gap-1.5 text-xs"
-            title="Khôi phục danh sách đơn vị mặc định"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Mặc định
-          </Button>
-
           <Button size="sm" onClick={() => setOpenAddDialog(true)} className="gap-1.5 text-xs">
             <Plus className="h-3.5 w-3.5" />
             Thêm đơn vị
@@ -238,10 +259,20 @@ function DonViPage() {
       ) : filteredUnits.length === 0 ? (
         <Card className="p-8 text-center text-muted-foreground space-y-3">
           <Building2 className="h-10 w-10 mx-auto text-muted-foreground/50" />
-          <p className="text-sm font-medium">Chưa tìm thấy đơn vị phù hợp.</p>
-          <Button size="sm" variant="outline" onClick={handleResetDefault} className="gap-1.5">
-            <RotateCcw className="h-4 w-4" /> Nạp danh sách mặc định
-          </Button>
+          <p className="text-sm font-medium">
+            {search.trim()
+              ? "Không tìm thấy đơn vị phù hợp."
+              : "Chưa có đơn vị nào trong hệ thống."}
+          </p>
+          {search.trim() ? (
+            <Button size="sm" variant="outline" onClick={() => setSearch("")}>
+              Xoá bộ lọc tìm kiếm
+            </Button>
+          ) : (
+            <Button size="sm" onClick={() => setOpenAddDialog(true)} className="gap-1.5">
+              <Plus className="h-4 w-4" /> Thêm đơn vị
+            </Button>
+          )}
         </Card>
       ) : viewMode === "table" ? (
         /* Table View Mode */
@@ -361,7 +392,13 @@ function DonViPage() {
       )}
 
       {/* Dialog Add Unit */}
-      <Dialog open={openAddDialog} onOpenChange={setOpenAddDialog}>
+      <Dialog
+        open={openAddDialog}
+        onOpenChange={(v) => {
+          setOpenAddDialog(v);
+          if (!v) setUnitName("");
+        }}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Thêm Đơn vị Mới</DialogTitle>
@@ -374,13 +411,20 @@ function DonViPage() {
                 value={unitName}
                 onChange={(e) => setUnitName(e.target.value)}
               />
+              {addDuplicateMatch && (
+                <p className="text-[11px] font-medium text-destructive">
+                  Đơn vị &ldquo;{addDuplicateMatch.ten}&rdquo; đã tồn tại!
+                </p>
+              )}
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpenAddDialog(false)}>
               Hủy
             </Button>
-            <Button onClick={handleCreateUnit}>Thêm Đơn vị</Button>
+            <Button onClick={handleCreateUnit} disabled={Boolean(addDuplicateMatch)}>
+              Thêm Đơn vị
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -395,13 +439,20 @@ function DonViPage() {
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">Tên Đơn vị</Label>
               <Input value={editName} onChange={(e) => setEditName(e.target.value)} />
+              {editDuplicateMatch && (
+                <p className="text-[11px] font-medium text-destructive">
+                  Đơn vị &ldquo;{editDuplicateMatch.ten}&rdquo; đã tồn tại!
+                </p>
+              )}
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setOpenEditDialog(false)}>
               Hủy
             </Button>
-            <Button onClick={handleSaveEdit}>Lưu Thay Đổi</Button>
+            <Button onClick={handleSaveEdit} disabled={Boolean(editDuplicateMatch)}>
+              Lưu Thay Đổi
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

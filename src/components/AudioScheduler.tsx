@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef, createContext, useContext } from "react";
 import { getAllFromStore } from "@/lib/db";
+import { resolveBroadcastAudioUrl } from "@/lib/audio-storage";
+import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { Radio, Volume2, VolumeX, Play, Pause, Square, Clock, X, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -33,6 +35,7 @@ export const useAudioScheduler = () => useContext(AudioSchedulerContext);
 export function AudioSchedulerProvider({ children }: { children: React.ReactNode }) {
   const [currentTrack, setCurrentTrack] = useState<AudioTrack | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [volume, setVolume] = useState(1);
   const [isMuted, setIsMuted] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -41,16 +44,22 @@ export function AudioSchedulerProvider({ children }: { children: React.ReactNode
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const playedRegistryRef = useRef<Record<string, string>>({}); // key: trackId_date_time -> dateString
+  const pendingUnlockPlayRef = useRef<AudioTrack | null>(null);
 
   // Initialize audio element
   useEffect(() => {
     const audio = new Audio();
     audioRef.current = audio;
 
-    const onPlay = () => setIsPlaying(true);
+    const onPlay = () => {
+      setIsPlaying(true);
+      setAutoplayBlocked(false);
+      pendingUnlockPlayRef.current = null;
+    };
     const onPause = () => setIsPlaying(false);
     const onEnded = () => {
       setIsPlaying(false);
+      setAutoplayBlocked(false);
       setProgress(0);
     };
 
@@ -77,6 +86,33 @@ export function AudioSchedulerProvider({ children }: { children: React.ReactNode
     };
   }, []);
 
+  // Unlock pending scheduled audio on first user interaction with the page
+  useEffect(() => {
+    const resumePendingOnInteraction = () => {
+      const pending = pendingUnlockPlayRef.current;
+      const audio = audioRef.current;
+      if (!pending || !audio) return;
+      pendingUnlockPlayRef.current = null;
+      audio
+        .play()
+        .then(() => {
+          setAutoplayBlocked(false);
+          setIsPlaying(true);
+        })
+        .catch(() => {
+          // Keep player visible so user can click Play manually if still blocked
+          setAutoplayBlocked(true);
+        });
+    };
+
+    window.addEventListener("pointerdown", resumePendingOnInteraction, { passive: true });
+    window.addEventListener("keydown", resumePendingOnInteraction, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", resumePendingOnInteraction);
+      window.removeEventListener("keydown", resumePendingOnInteraction);
+    };
+  }, []);
+
   function formatTime(secs: number) {
     const m = Math.floor(secs / 60);
     const s = Math.floor(secs % 60);
@@ -89,12 +125,17 @@ export function AudioSchedulerProvider({ children }: { children: React.ReactNode
       audioRef.current.src = track.file_url;
       audioRef.current.currentTime = 0;
       audioRef.current.volume = isMuted ? 0 : volume;
+      setCurrentTrack(track);
+      setAutoplayBlocked(false);
+
       audioRef.current
         .play()
         .then(() => {
-          setCurrentTrack(track);
           setIsPlaying(true);
+          setAutoplayBlocked(false);
+          pendingUnlockPlayRef.current = null;
           if (track.isAutoTriggered) {
+            window.electronAPI?.notifyBroadcast?.(track.tieu_de, track.gio_phat);
             toast.success(`🔊 Đang tự động phát: "${track.tieu_de}"`, {
               description: `Đã đến giờ phát lên lịch (${track.gio_phat})`,
               duration: 6000,
@@ -104,6 +145,24 @@ export function AudioSchedulerProvider({ children }: { children: React.ReactNode
           }
         })
         .catch((err) => {
+          const isNotAllowed = err instanceof DOMException && err.name === "NotAllowedError";
+          if (isNotAllowed) {
+            setIsPlaying(false);
+            setAutoplayBlocked(true);
+            pendingUnlockPlayRef.current = track;
+            toast.info(`⏰ Đã đến giờ phát: "${track.tieu_de}"`, {
+              description:
+                "Trình duyệt cần bạn chạm/nhấn vào trang hoặc bấm Phát ngay để bật âm thanh.",
+              duration: 10000,
+              action: {
+                label: "Phát ngay",
+                onClick: () => {
+                  audioRef.current?.play().catch(() => {});
+                },
+              },
+            });
+            return;
+          }
           console.error("[AudioScheduler] Error playing track:", err);
           toast.error(`Không thể phát bản tin "${track.tieu_de}"`);
         });
@@ -113,11 +172,13 @@ export function AudioSchedulerProvider({ children }: { children: React.ReactNode
   };
 
   const stopPlayback = () => {
+    pendingUnlockPlayRef.current = null;
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
     }
     setIsPlaying(false);
+    setAutoplayBlocked(false);
     setCurrentTrack(null);
     setProgress(0);
   };
@@ -127,7 +188,16 @@ export function AudioSchedulerProvider({ children }: { children: React.ReactNode
     if (isPlaying) {
       audioRef.current.pause();
     } else {
-      audioRef.current.play().catch(console.error);
+      audioRef.current
+        .play()
+        .then(() => {
+          setAutoplayBlocked(false);
+          pendingUnlockPlayRef.current = null;
+        })
+        .catch((err) => {
+          console.error("[AudioScheduler] Error resuming track:", err);
+          toast.error("Không thể phát tệp âm thanh này.");
+        });
     }
   };
 
@@ -146,7 +216,16 @@ export function AudioSchedulerProvider({ children }: { children: React.ReactNode
     }
   };
 
-  // Background Time Check Loop (Every 3 seconds)
+  interface BroadcastScheduleRecord {
+    id: string;
+    tieu_de: string;
+    file_url: string;
+    file_name: string | null;
+    storage_path?: string | null;
+    gio_phat?: string | null;
+    kich_hoat_tu_dong?: boolean | null;
+    ghi_chu?: string | null;
+  }
   useEffect(() => {
     const checkSchedule = async () => {
       const d = new Date();
@@ -156,7 +235,12 @@ export function AudioSchedulerProvider({ children }: { children: React.ReactNode
       const dateKey = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}_${currentHHmm}`;
 
       try {
-        const records = await getAllFromStore<any>("phat_thanh");
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        if (!session) return;
+
+        const records = await getAllFromStore<BroadcastScheduleRecord>("phat_thanh");
         if (!records || records.length === 0) return;
 
         for (const item of records) {
@@ -167,10 +251,11 @@ export function AudioSchedulerProvider({ children }: { children: React.ReactNode
             const registryKey = `${item.id}_${dateKey}`;
             if (!playedRegistryRef.current[registryKey]) {
               playedRegistryRef.current[registryKey] = new Date().toISOString();
+              const resolvedUrl = await resolveBroadcastAudioUrl(item.storage_path, item.file_url);
               playTrack({
                 id: item.id,
                 tieu_de: item.tieu_de,
-                file_url: item.file_url,
+                file_url: resolvedUrl,
                 file_name: item.file_name,
                 gio_phat: item.gio_phat,
                 ghi_chu: item.ghi_chu,
@@ -211,7 +296,11 @@ export function AudioSchedulerProvider({ children }: { children: React.ReactNode
                 <div className="flex items-center gap-1.5">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-primary flex items-center gap-1">
                     <Sparkles className="h-3 w-3" />
-                    {currentTrack.isAutoTriggered ? "Tự động phát thanh" : "Đang phát sóng"}
+                    {autoplayBlocked
+                      ? "Nhấn Phát để nghe bản tin"
+                      : currentTrack.isAutoTriggered
+                        ? "Tự động phát thanh"
+                        : "Đang phát sóng"}
                   </span>
                   {currentTrack.gio_phat && (
                     <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20">
@@ -267,7 +356,7 @@ export function AudioSchedulerProvider({ children }: { children: React.ReactNode
                 ) : (
                   <>
                     <Play className="mr-1.5 h-3.5 w-3.5 text-emerald-600 fill-emerald-600" />
-                    Tiếp tục
+                    {autoplayBlocked ? "Phát ngay" : "Tiếp tục"}
                   </>
                 )}
               </Button>

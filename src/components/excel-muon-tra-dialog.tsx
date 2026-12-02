@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -40,6 +41,9 @@ import {
   Check,
   ScanLine,
   BookOpen,
+  QrCode,
+  LayoutGrid,
+  Table as TableIcon,
 } from "lucide-react";
 import { format } from "date-fns";
 import { BookQrScannerDialog } from "@/components/book-qr-scanner-dialog";
@@ -74,90 +78,125 @@ function ExcelBookPicker({
   bookId,
   registeredBooks,
   onSelectBook,
+  onOpenQrScanner,
 }: {
   value: string;
   bookId?: string;
   registeredBooks: BookLookupItem[];
   onSelectBook: (bookId: string, tenSach: string, maSoSach?: string) => void;
+  onOpenQrScanner?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const selectedBook = registeredBooks.find((b) => b.id === bookId);
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          variant="outline"
-          role="combobox"
-          aria-expanded={open}
-          className="w-full justify-between bg-background font-normal text-left h-9 px-2.5 text-xs border"
-        >
-          <div className="flex items-center gap-1.5 truncate">
-            {selectedBook?.ma_so_sach && (
-              <span className="font-mono text-[10px] font-bold px-1 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 shrink-0">
-                {selectedBook.ma_so_sach}
-              </span>
+    <div className="flex items-center gap-1.5 w-full">
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            variant="outline"
+            role="combobox"
+            aria-expanded={open}
+            className="flex-1 min-w-0 justify-between bg-background font-normal text-left h-9 px-2.5 text-xs border"
+          >
+            <div className="flex items-center gap-1.5 truncate">
+              {selectedBook?.ma_so_sach && (
+                <span className="font-mono text-[10px] font-bold px-1 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 shrink-0">
+                  {selectedBook.ma_so_sach}
+                </span>
+              )}
+              <span className="truncate">{value || "Chọn hoặc tìm kiếm sách..."}</span>
+            </div>
+            <ChevronsUpDown className="ml-1 h-3.5 w-3.5 shrink-0 opacity-50" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-[min(360px,calc(100vw-3rem))] p-0" align="start">
+          <Command>
+            <CommandInput
+              placeholder="Gõ Mã số sách để tìm (vd: MS-001, MS-002)..."
+              className="h-9 text-xs"
+            />
+            {onOpenQrScanner && (
+              <div className="border-b px-2 py-1.5 bg-muted/30">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="w-full h-7 justify-start text-xs font-medium text-primary hover:bg-primary/10 hover:text-primary"
+                  onClick={() => {
+                    setOpen(false);
+                    onOpenQrScanner();
+                  }}
+                >
+                  <QrCode className="mr-1.5 h-3.5 w-3.5" />
+                  Quét mã QR / Barcode để tìm nhanh sách
+                </Button>
+              </div>
             )}
-            <span className="truncate">{value || "Chọn hoặc tìm kiếm sách..."}</span>
-          </div>
-          <ChevronsUpDown className="ml-1 h-3.5 w-3.5 shrink-0 opacity-50" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent className="w-[min(360px,calc(100vw-3rem))] p-0" align="start">
-        <Command>
-          <CommandInput
-            placeholder="Gõ Mã số sách để tìm (vd: MS-001, MS-002)..."
-            className="h-9 text-xs"
-          />
-          <CommandList className="max-h-[220px] overflow-y-auto">
-            <CommandEmpty className="p-3 text-xs text-muted-foreground text-center">
-              Không thấy mã sách phù hợp. Bạn có thể chọn nhập tự do bên dưới.
-            </CommandEmpty>
-            <CommandGroup heading="Tìm theo Mã số sách đăng ký">
-              {registeredBooks.map((b) => (
+            <CommandList className="max-h-[220px] overflow-y-auto">
+              <CommandEmpty className="p-3 text-xs text-muted-foreground text-center">
+                Không thấy mã sách phù hợp. Bạn có thể chọn nhập tự do bên dưới.
+              </CommandEmpty>
+              <CommandGroup heading="Tìm theo Mã số sách đăng ký">
+                {registeredBooks.map((b) => (
+                  <CommandItem
+                    key={b.id}
+                    value={`${b.ma_so_sach || ""} ${b.ten_sach} ${b.barcode || ""}`.trim()}
+                    onSelect={() => {
+                      onSelectBook(b.id, b.ten_sach, b.ma_so_sach || undefined);
+                      setOpen(false);
+                    }}
+                    className="flex items-center justify-between py-2 cursor-pointer text-xs"
+                  >
+                    <div className="flex flex-col min-w-0 pr-2 space-y-0.5">
+                      <div className="flex items-center gap-1.5 truncate">
+                        <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 shrink-0">
+                          {b.ma_so_sach || "Chưa có mã"}
+                        </span>
+                        <span className="font-semibold text-foreground truncate">{b.ten_sach}</span>
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px] text-muted-foreground truncate">
+                        {b.tac_gia && <span>TG: {b.tac_gia}</span>}
+                        {b.vi_tri && (
+                          <span className="text-primary font-medium">📍 {b.vi_tri}</span>
+                        )}
+                      </div>
+                    </div>
+                    <Check
+                      className={`h-4 w-4 shrink-0 text-primary ${
+                        bookId === b.id ? "opacity-100" : "opacity-0"
+                      }`}
+                    />
+                  </CommandItem>
+                ))}
                 <CommandItem
-                  key={b.id}
-                  value={`${b.ma_so_sach || ""} ${b.ten_sach} ${b.barcode || ""}`.trim()}
+                  value="custom tự nhập tên sách khác"
                   onSelect={() => {
-                    onSelectBook(b.id, b.ten_sach, b.ma_so_sach || undefined);
+                    onSelectBook("custom", "");
                     setOpen(false);
                   }}
-                  className="flex items-center justify-between py-2 cursor-pointer text-xs"
+                  className="text-xs italic text-muted-foreground font-medium border-t mt-1 pt-2"
                 >
-                  <div className="flex flex-col min-w-0 pr-2 space-y-0.5">
-                    <div className="flex items-center gap-1.5 truncate">
-                      <span className="font-mono text-xs font-bold px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20 shrink-0">
-                        {b.ma_so_sach || "Chưa có mã"}
-                      </span>
-                      <span className="font-semibold text-foreground truncate">{b.ten_sach}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-[11px] text-muted-foreground truncate">
-                      {b.tac_gia && <span>TG: {b.tac_gia}</span>}
-                      {b.vi_tri && <span className="text-primary font-medium">📍 {b.vi_tri}</span>}
-                    </div>
-                  </div>
-                  <Check
-                    className={`h-4 w-4 shrink-0 text-primary ${
-                      bookId === b.id ? "opacity-100" : "opacity-0"
-                    }`}
-                  />
+                  + Tự nhập tên sách khác...
                 </CommandItem>
-              ))}
-              <CommandItem
-                value="custom tự nhập tên sách khác"
-                onSelect={() => {
-                  onSelectBook("custom", "");
-                  setOpen(false);
-                }}
-                className="text-xs italic text-muted-foreground font-medium border-t mt-1 pt-2"
-              >
-                + Tự nhập tên sách khác...
-              </CommandItem>
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
+              </CommandGroup>
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
+      {onOpenQrScanner && (
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className="h-9 w-9 shrink-0"
+          title="Quét mã QR / Barcode chọn sách"
+          onClick={onOpenQrScanner}
+        >
+          <QrCode className="h-4 w-4 text-primary" />
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -200,6 +239,13 @@ export function ExcelMuonTraDialog({
     createDefaultRow(),
   ]);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [scanTargetRowId, setScanTargetRowId] = useState<string | null>(null);
+  const [desktopLayout, setDesktopLayout] = useState<"table" | "cards">("table");
+
+  const openScannerForRow = (rowId: string | null = null) => {
+    setScanTargetRowId(rowId);
+    setScannerOpen(true);
+  };
 
   // Apply book(s) scanned from parent view when dialog opens
   useEffect(() => {
@@ -240,6 +286,26 @@ export function ExcelMuonTraDialog({
     }
 
     if (foundBooks.length === 0) return;
+
+    if (scanTargetRowId) {
+      const targetBook = foundBooks[0];
+      setRows((prev) =>
+        prev.map((row) =>
+          row.id === scanTargetRowId
+            ? {
+                ...row,
+                book_id: targetBook.id,
+                ten_sach: targetBook.ten_sach,
+                ma_so_sach: targetBook.ma_so_sach || undefined,
+                isBookAssigned: true,
+              }
+            : row,
+        ),
+      );
+      setScanTargetRowId(null);
+      toast.success(`Đã chọn sách: ${targetBook.ten_sach}`);
+      return;
+    }
 
     setRows((prev) => {
       const next = [...prev];
@@ -382,45 +448,65 @@ export function ExcelMuonTraDialog({
     }
   };
 
+  const showCards = isMobile || desktopLayout === "cards";
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-6xl w-[calc(100vw-1rem)] sm:w-full max-h-[90vh] flex flex-col p-0">
+      <DialogContent className="max-w-[96vw] xl:max-w-[1400px] w-[calc(100vw-1rem)] sm:w-full max-h-[90vh] flex flex-col p-0">
         <DialogHeader className="p-4 sm:p-5 pb-3 border-b">
-          <DialogTitle className="text-lg sm:text-xl font-bold flex items-center gap-2 text-primary pr-6">
-            <FileSpreadsheet className="h-5 w-5 shrink-0" />
-            <span>
-              {isMobile
-                ? "Tạo Phiếu Mượn Sách"
-                : "Tạo Phiếu Mượn Sách Hàng Loạt (Dạng Excel Nằm Ngang)"}
-            </span>
-          </DialogTitle>
-          <DialogDescription className="text-xs text-muted-foreground">
-            Nhập nhanh danh sách phiếu mượn sách với mã thẻ (tự động cấp hoặc tự nhập), họ tên người
-            mượn, chọn tên sách, ngày mượn/trả và ghi chú.
-          </DialogDescription>
-          {isMobile && (
-            <div className="pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full border-primary/40 bg-primary/5 text-primary hover:bg-primary/10 font-medium"
-                onClick={() => setScannerOpen(true)}
-              >
-                <ScanLine className="mr-2 h-4 w-4" />
-                Quét mã QR / barcode để thêm sách
-              </Button>
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pr-6">
+            <div>
+              <DialogTitle className="text-lg sm:text-xl font-bold flex items-center gap-2 text-primary">
+                <FileSpreadsheet className="h-5 w-5 shrink-0" />
+                <span>
+                  {isMobile
+                    ? "Tạo Phiếu Mượn Sách"
+                    : "Tạo Phiếu Mượn Sách Hàng Loạt (Dạng Excel Nằm Ngang)"}
+                </span>
+              </DialogTitle>
+              <DialogDescription className="text-xs text-muted-foreground mt-1">
+                Nhập nhanh danh sách phiếu mượn sách với mã thẻ (tự động cấp hoặc tự nhập), họ tên
+                người mượn, chọn hoặc quét QR tìm sách, ngày mượn/trả và ghi chú.
+              </DialogDescription>
             </div>
-          )}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {!isMobile && (
+                <div className="inline-flex rounded-lg border bg-muted/50 p-0.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={desktopLayout === "table" ? "secondary" : "ghost"}
+                    className="h-7 px-2.5 text-xs"
+                    onClick={() => setDesktopLayout("table")}
+                  >
+                    <TableIcon className="mr-1.5 h-3.5 w-3.5" />
+                    Bảng ngang
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={desktopLayout === "cards" ? "secondary" : "ghost"}
+                    className="h-7 px-2.5 text-xs"
+                    onClick={() => setDesktopLayout("cards")}
+                  >
+                    <LayoutGrid className="mr-1.5 h-3.5 w-3.5" />
+                    Thẻ rộng
+                  </Button>
+                </div>
+              )}
+              
+            </div>
+          </div>
         </DialogHeader>
 
         {/* Body */}
         <div className="flex-1 overflow-auto p-4 sm:p-5">
-          {isMobile ? (
-            <div className="space-y-3">
+          {showCards ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               {rows.map((row, index) => {
                 const isCustomBook = row.book_id === "custom" || !row.book_id;
                 return (
-                  <div key={row.id} className="rounded-xl border bg-card p-3.5 shadow-xs space-y-3">
+                  <div key={row.id} className="rounded-xl border bg-card p-4 shadow-xs space-y-3">
                     <div className="flex items-center justify-between gap-2 border-b pb-2">
                       <div className="flex items-center gap-2 min-w-0">
                         <Badge variant="secondary" className="bg-primary/10 text-primary font-bold">
@@ -468,13 +554,14 @@ export function ExcelMuonTraDialog({
                         onSelectBook={(bId, tenSach, maSoSach) =>
                           handleSelectRowBook(row.id, bId, tenSach, maSoSach)
                         }
+                        onOpenQrScanner={() => openScannerForRow(row.id)}
                       />
                       {isCustomBook && (
                         <Input
                           placeholder="Nhập tên sách tự do..."
                           value={row.ten_sach}
                           onChange={(e) => handleUpdateRow(row.id, "ten_sach", e.target.value)}
-                          className="h-9 text-xs bg-muted/20"
+                          className="h-9 text-sm bg-muted/20"
                         />
                       )}
                     </div>
@@ -482,24 +569,23 @@ export function ExcelMuonTraDialog({
                     <div className="space-y-1.5">
                       <Label className="text-xs font-semibold">Họ tên người mượn *</Label>
                       <Input
-                        placeholder="Nhập họ tên người mượn..."
+                        placeholder="Ví dụ: Trung uý Nguyễn Văn A"
                         value={row.ho_ten}
                         onChange={(e) => handleUpdateRow(row.id, "ho_ten", e.target.value)}
-                        className="h-9 text-xs"
+                        className="h-10 text-sm"
                       />
                     </div>
 
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-semibold">Mã thẻ mượn</Label>
-                      <Input
-                        placeholder="Để trống tự động cấp (TM-xxx)"
-                        value={row.ma_the ?? ""}
-                        onChange={(e) => handleUpdateRow(row.id, "ma_the", e.target.value)}
-                        className="h-9 text-xs font-mono"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div className="space-y-1">
+                        <Label className="text-xs font-semibold">Mã thẻ mượn</Label>
+                        <Input
+                          placeholder="Tự cấp (TM-xxx)"
+                          value={row.ma_the ?? ""}
+                          onChange={(e) => handleUpdateRow(row.id, "ma_the", e.target.value)}
+                          className="h-9 text-sm font-mono"
+                        />
+                      </div>
                       <div className="space-y-1">
                         <Label className="text-xs font-semibold">Ngày mượn *</Label>
                         <Input
@@ -508,7 +594,7 @@ export function ExcelMuonTraDialog({
                           onChange={(e) =>
                             handleUpdateRow(row.id, "thoi_gian_muon", e.target.value)
                           }
-                          className="h-9 text-xs"
+                          className="h-9 text-sm"
                         />
                       </div>
                       <div className="space-y-1">
@@ -517,18 +603,19 @@ export function ExcelMuonTraDialog({
                           type="date"
                           value={row.thoi_gian_tra}
                           onChange={(e) => handleUpdateRow(row.id, "thoi_gian_tra", e.target.value)}
-                          className="h-9 text-xs"
+                          className="h-9 text-sm"
                         />
                       </div>
                     </div>
 
                     <div className="space-y-1">
                       <Label className="text-xs font-semibold">Ghi chú</Label>
-                      <Input
-                        placeholder="Ghi chú thêm..."
+                      <Textarea
+                        rows={2}
+                        placeholder="Nhập ghi chú, mục đích mượn hoặc tình trạng sách..."
                         value={row.ghi_chu}
                         onChange={(e) => handleUpdateRow(row.id, "ghi_chu", e.target.value)}
-                        className="h-9 text-xs"
+                        className="min-h-[60px] text-sm leading-relaxed resize-y"
                       />
                     </div>
                   </div>
@@ -536,18 +623,20 @@ export function ExcelMuonTraDialog({
               })}
             </div>
           ) : (
-            <div className="border rounded-md shadow-xs bg-background">
-              <Table>
+            <div className="border rounded-md shadow-xs bg-background overflow-x-auto">
+              <Table className="min-w-[1200px]">
                 <TableHeader className="bg-muted/50">
                   <TableRow>
-                    <TableHead className="w-[50px] text-center font-bold">#</TableHead>
-                    <TableHead className="w-[130px] font-bold">Mã thẻ mượn</TableHead>
-                    <TableHead className="w-[180px] font-bold">Họ Tên Người Mượn *</TableHead>
-                    <TableHead className="w-[260px] font-bold">Tên Sách *</TableHead>
-                    <TableHead className="w-[145px] font-bold">Ngày Mượn *</TableHead>
-                    <TableHead className="w-[145px] font-bold">Ngày Trả</TableHead>
-                    <TableHead className="font-bold">Ghi Chú</TableHead>
-                    <TableHead className="w-[80px] text-center font-bold">Thao tác</TableHead>
+                    <TableHead className="w-[44px] text-center font-bold">#</TableHead>
+                    <TableHead className="w-[115px] min-w-[110px] font-bold">Mã thẻ</TableHead>
+                    <TableHead className="w-[230px] min-w-[220px] font-bold">
+                      Họ Tên Người Mượn *
+                    </TableHead>
+                    <TableHead className="w-[280px] min-w-[260px] font-bold">Tên Sách *</TableHead>
+                    <TableHead className="w-[140px] min-w-[135px] font-bold">Ngày Mượn *</TableHead>
+                    <TableHead className="w-[140px] min-w-[135px] font-bold">Ngày Trả</TableHead>
+                    <TableHead className="w-[240px] min-w-[220px] font-bold">Ghi Chú</TableHead>
+                    <TableHead className="w-[76px] text-center font-bold">Thao tác</TableHead>
                   </TableRow>
                 </TableHeader>
 
@@ -557,12 +646,12 @@ export function ExcelMuonTraDialog({
 
                     return (
                       <TableRow key={row.id} className="hover:bg-muted/30">
-                        <TableCell className="text-center font-medium text-xs text-muted-foreground">
+                        <TableCell className="align-top py-3 text-center font-medium text-xs text-muted-foreground">
                           {index + 1}
                         </TableCell>
 
                         {/* Card Code */}
-                        <TableCell>
+                        <TableCell className="align-top py-2.5">
                           <Input
                             placeholder="TM-xxx"
                             value={row.ma_the ?? ""}
@@ -572,18 +661,19 @@ export function ExcelMuonTraDialog({
                         </TableCell>
 
                         {/* Borrower Name */}
-                        <TableCell>
-                          <Input
-                            placeholder="Nhập họ tên..."
+                        <TableCell className="align-top py-2.5">
+                          <Textarea
+                            rows={2}
+                            placeholder="Nhập đầy đủ cấp bậc, họ tên..."
                             value={row.ho_ten}
                             onChange={(e) => handleUpdateRow(row.id, "ho_ten", e.target.value)}
-                            className="h-9 text-xs"
+                            className="min-h-[48px] py-1.5 text-sm leading-snug resize-y"
                           />
                         </TableCell>
 
                         {/* Book Selection */}
-                        <TableCell>
-                          <div className="space-y-1.5 py-1">
+                        <TableCell className="align-top py-2.5">
+                          <div className="space-y-1.5">
                             <ExcelBookPicker
                               value={row.ten_sach}
                               bookId={row.book_id}
@@ -591,6 +681,7 @@ export function ExcelMuonTraDialog({
                               onSelectBook={(bId, tenSach, maSoSach) =>
                                 handleSelectRowBook(row.id, bId, tenSach, maSoSach)
                               }
+                              onOpenQrScanner={() => openScannerForRow(row.id)}
                             />
 
                             {isCustomBook && (
@@ -600,14 +691,14 @@ export function ExcelMuonTraDialog({
                                 onChange={(e) =>
                                   handleUpdateRow(row.id, "ten_sach", e.target.value)
                                 }
-                                className="h-8 text-xs bg-muted/20"
+                                className="h-8 text-sm bg-muted/20"
                               />
                             )}
                           </div>
                         </TableCell>
 
                         {/* Borrow Date */}
-                        <TableCell>
+                        <TableCell className="align-top py-2.5">
                           <Input
                             type="date"
                             value={row.thoi_gian_muon}
@@ -619,7 +710,7 @@ export function ExcelMuonTraDialog({
                         </TableCell>
 
                         {/* Return Date */}
-                        <TableCell>
+                        <TableCell className="align-top py-2.5">
                           <Input
                             type="date"
                             value={row.thoi_gian_tra}
@@ -631,18 +722,19 @@ export function ExcelMuonTraDialog({
                         </TableCell>
 
                         {/* Notes */}
-                        <TableCell>
-                          <Input
-                            placeholder="Ghi chú thêm..."
+                        <TableCell className="align-top py-2.5">
+                          <Textarea
+                            rows={2}
+                            placeholder="Nhập ghi chú thêm..."
                             value={row.ghi_chu}
                             onChange={(e) => handleUpdateRow(row.id, "ghi_chu", e.target.value)}
-                            className="h-9 text-xs"
+                            className="min-h-[48px] py-1.5 text-sm leading-snug resize-y"
                           />
                         </TableCell>
 
                         {/* Actions */}
-                        <TableCell className="text-center">
-                          <div className="flex items-center justify-center gap-1">
+                        <TableCell className="align-top py-2.5 text-center">
+                          <div className="flex items-center justify-center gap-1 pt-0.5">
                             <Button
                               variant="ghost"
                               size="icon"
@@ -701,8 +793,13 @@ export function ExcelMuonTraDialog({
       </DialogContent>
       <BookQrScannerDialog
         open={scannerOpen}
-        onOpenChange={setScannerOpen}
-        allowBatchToggle
+        onOpenChange={(v) => {
+          setScannerOpen(v);
+          if (!v) setScanTargetRowId(null);
+        }}
+        defaultBatchMode={false}
+        allowBatchToggle={!scanTargetRowId}
+        title={scanTargetRowId ? "Quét mã QR / Barcode chọn sách" : "Quét mã QR / Barcode sách"}
         onScanned={(code) => handleScannedBooks([code])}
         onBatchScanned={handleScannedBooks}
         resolveLabel={(code) => {

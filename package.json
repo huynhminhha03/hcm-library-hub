@@ -19,11 +19,11 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "electron:dev": "concurrently \"npm run dev\" \"wait-on http://localhost:8080 && electron . --dev\"",
-    "electron:build": "npm run build && electron-builder -mwl",
-    "electron:build:mac": "npm run build && electron-builder --mac",
-    "electron:build:win": "npm run build && electron-builder --win",
-    "electron:build:linux": "npm run build && electron-builder --linux",
-    "electron:build:all": "npm run build && electron-builder -mwl"
+    "electron:build": "node scripts/build-electron.js",
+    "electron:build:mac": "node scripts/build-electron.js --mac",
+    "electron:build:win": "node scripts/build-electron.js --win --x64",
+    "electron:build:linux": "node scripts/build-electron.js --linux",
+    "electron:build:all": "node scripts/build-electron.js -mwl"
   },
   "build": {
     "appId": "com.phonghcm.libraryhub",
@@ -33,11 +33,10 @@
     },
     "files": [
       "electron/**/*",
-      ".output/public/**/*",
-      "dist/client/**/*",
-      "dist/**/*"
+      "dist/client/**/*"
     ],
     "mac": {
+      "icon": "public/logo.png",
       "category": "public.app-category.education",
       "target": [
         "dmg",
@@ -45,12 +44,14 @@
       ]
     },
     "win": {
+      "icon": "public/favicon.ico",
       "target": [
         "nsis",
         "zip"
       ]
     },
     "linux": {
+      "icon": "public/logo.png",
       "target": [
         "AppImage",
         "deb"

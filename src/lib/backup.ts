@@ -7,27 +7,43 @@ export interface SystemBackupData {
   createdAt: string;
   system: string;
   tables: {
-    books: any[];
-    vat_tu: any[];
-    muon_tra: any[];
-    hoat_dong: any[];
-    bao: any[];
-    cap_phat_bao: any[];
-    phat_thanh: any[];
+    books: Record<string, unknown>[];
+    vat_tu: Record<string, unknown>[];
+    muon_tra: Record<string, unknown>[];
+    hoat_dong: Record<string, unknown>[];
+    bao: Record<string, unknown>[];
+    cap_phat_bao: Record<string, unknown>[];
+    phat_thanh: Record<string, unknown>[];
+    don_vi?: Record<string, unknown>[];
+    vi_tri?: Record<string, unknown>[];
+    thuyet_minh_videos?: Record<string, unknown>[];
   };
 }
 
 export async function fetchSystemData(): Promise<SystemBackupData> {
-  const [booksRes, vatTuRes, muonTraRes, hoatDongRes, baoRes, capPhatBaoRes, phatThanhRes] =
-    await Promise.all([
-      db.from("books").select("*"),
-      db.from("vat_tu").select("*"),
-      db.from("muon_tra").select("*"),
-      db.from("hoat_dong").select("*"),
-      db.from("bao").select("*"),
-      db.from("cap_phat_bao").select("*"),
-      db.from("phat_thanh").select("*"),
-    ]);
+  const [
+    booksRes,
+    vatTuRes,
+    muonTraRes,
+    hoatDongRes,
+    baoRes,
+    capPhatBaoRes,
+    phatThanhRes,
+    donViRes,
+    viTriRes,
+    videosRes,
+  ] = await Promise.all([
+    db.from("books").select("*"),
+    db.from("vat_tu").select("*"),
+    db.from("muon_tra").select("*"),
+    db.from("hoat_dong").select("*"),
+    db.from("bao").select("*"),
+    db.from("cap_phat_bao").select("*"),
+    db.from("phat_thanh").select("*"),
+    db.from("don_vi").select("*"),
+    db.from("vi_tri").select("*"),
+    db.from("thuyet_minh_videos").select("*"),
+  ]);
 
   if (booksRes.error) throw booksRes.error;
   if (vatTuRes.error) throw vatTuRes.error;
@@ -38,7 +54,7 @@ export async function fetchSystemData(): Promise<SystemBackupData> {
   if (phatThanhRes.error) throw phatThanhRes.error;
 
   return {
-    version: "1.0",
+    version: "2.0",
     createdAt: new Date().toISOString(),
     system: "Hệ thống quản lý Phòng Hồ Chí Minh",
     tables: {
@@ -49,6 +65,9 @@ export async function fetchSystemData(): Promise<SystemBackupData> {
       bao: baoRes.data || [],
       cap_phat_bao: capPhatBaoRes.data || [],
       phat_thanh: phatThanhRes.data || [],
+      don_vi: donViRes.data || [],
+      vi_tri: viTriRes.data || [],
+      thuyet_minh_videos: videosRes.data || [],
     },
   };
 }
@@ -81,16 +100,18 @@ export function exportBackupToExcel(backupData: SystemBackupData, customFileName
     { key: "bao", sheetName: "Tên báo" },
     { key: "cap_phat_bao", sheetName: "Cấp phát báo" },
     { key: "phat_thanh", sheetName: "Phát thanh" },
+    { key: "don_vi", sheetName: "Đơn vị" },
+    { key: "vi_tri", sheetName: "Vị trí" },
   ];
 
   sheetMappings.forEach(({ key, sheetName }) => {
     const rows = backupData.tables[key] || [];
     const cleanedRows = rows.map((row) => {
-      const cleanedRow: Record<string, any> = {};
+      const cleanedRow: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(row)) {
         if (typeof v === "string" && (v.startsWith("data:") || v.length > 30000)) {
           if (k === "file_url" && row.file_name) {
-            cleanedRow[k] = `[File âm thanh: ${row.file_name}]`;
+            cleanedRow[k] = `[File âm thanh: ${String(row.file_name)}]`;
           } else {
             cleanedRow[k] = `[Dữ liệu đính kèm Base64 - Dùng file Backup JSON để giữ nguyên 100%]`;
           }
@@ -117,47 +138,60 @@ export async function restoreSystemBackup(
     throw new Error("File backup không hợp lệ hoặc thiếu cấu trúc 'tables'");
   }
 
-  const { books, vat_tu, muon_tra, hoat_dong, bao, cap_phat_bao, phat_thanh } = backupData.tables;
+  const { books, vat_tu, muon_tra, hoat_dong, bao, cap_phat_bao, phat_thanh, don_vi, vi_tri } =
+    backupData.tables;
   let totalRestored = 0;
 
+  if (don_vi && don_vi.length > 0) {
+    const { error } = await db.from("don_vi").upsert(don_vi, { onConflict: "ten" });
+    if (error) throw error;
+    totalRestored += don_vi.length;
+  }
+
+  if (vi_tri && vi_tri.length > 0) {
+    const { error } = await db.from("vi_tri").upsert(vi_tri, { onConflict: "ten" });
+    if (error) throw error;
+    totalRestored += vi_tri.length;
+  }
+
   if (books && books.length > 0) {
-    const { error } = await db.from("books").upsert(books);
+    const { error } = await db.from("books").upsert(books, { onConflict: "id" });
     if (error) throw error;
     totalRestored += books.length;
   }
 
   if (vat_tu && vat_tu.length > 0) {
-    const { error } = await db.from("vat_tu").upsert(vat_tu);
+    const { error } = await db.from("vat_tu").upsert(vat_tu, { onConflict: "id" });
     if (error) throw error;
     totalRestored += vat_tu.length;
   }
 
   if (bao && bao.length > 0) {
-    const { error } = await db.from("bao").upsert(bao);
+    const { error } = await db.from("bao").upsert(bao, { onConflict: "id" });
     if (error) throw error;
     totalRestored += bao.length;
   }
 
   if (cap_phat_bao && cap_phat_bao.length > 0) {
-    const { error } = await db.from("cap_phat_bao").upsert(cap_phat_bao);
+    const { error } = await db.from("cap_phat_bao").upsert(cap_phat_bao, { onConflict: "id" });
     if (error) throw error;
     totalRestored += cap_phat_bao.length;
   }
 
   if (muon_tra && muon_tra.length > 0) {
-    const { error } = await db.from("muon_tra").upsert(muon_tra);
+    const { error } = await db.from("muon_tra").upsert(muon_tra, { onConflict: "id" });
     if (error) throw error;
     totalRestored += muon_tra.length;
   }
 
   if (hoat_dong && hoat_dong.length > 0) {
-    const { error } = await db.from("hoat_dong").upsert(hoat_dong);
+    const { error } = await db.from("hoat_dong").upsert(hoat_dong, { onConflict: "id" });
     if (error) throw error;
     totalRestored += hoat_dong.length;
   }
 
   if (phat_thanh && phat_thanh.length > 0) {
-    const { error } = await db.from("phat_thanh").upsert(phat_thanh);
+    const { error } = await db.from("phat_thanh").upsert(phat_thanh, { onConflict: "id" });
     if (error) throw error;
     totalRestored += phat_thanh.length;
   }

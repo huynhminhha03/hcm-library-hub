@@ -360,7 +360,7 @@ function MuonTraPage() {
     {
       STT: 1,
       "Mã thẻ mượn": "TM-001",
-      "Họ tên": "Nguyễn Văn A",
+      "Họ tên người mượn": "Nguyễn Văn A",
       "Mã số sách": "MS-001",
       "Tên sách": "Nhật ký trong tù",
       "Ngày mượn": format(new Date(), "yyyy-MM-dd"),
@@ -370,7 +370,7 @@ function MuonTraPage() {
     {
       STT: 2,
       "Mã thẻ mượn": "TM-002",
-      "Họ tên": "Trần Văn B",
+      "Họ tên người mượn": "Trần Văn B",
       "Mã số sách": "MS-002",
       "Tên sách": "Đường Kách Mệnh",
       "Ngày mượn": "2026-07-01",
@@ -379,12 +379,52 @@ function MuonTraPage() {
     },
   ];
 
+  const cleanExcelOptionalText = (v: unknown): string | null => {
+    if (v === null || v === undefined) return null;
+    const s = String(v).trim();
+    if (!s || s === "—" || s === "–" || s === "-") return null;
+    return s;
+  };
+
   const muonTraImportColumns: ColumnDef[] = [
     { key: "stt", label: "STT", aliases: ["Số thứ tự"], transform: (v) => (v ? Number(v) : null) },
-    { key: "ma_the", label: "Mã thẻ", aliases: ["Mã thẻ mượn", "Thẻ mượn"] },
-    { key: "ho_ten", label: "Họ tên", aliases: ["Họ và tên", "Người mượn"], required: true },
-    { key: "ma_so_sach", label: "Mã sách", aliases: ["Mã số sách"] },
-    { key: "ten_sach", label: "Tên sách", aliases: ["Sách"], required: true },
+    {
+      key: "ma_the",
+      label: "Mã thẻ",
+      aliases: ["Mã thẻ mượn", "Thẻ mượn"],
+      transform: cleanExcelOptionalText,
+    },
+    {
+      key: "ho_ten",
+      label: "Họ tên người mượn",
+      aliases: [
+        "Họ tên",
+        "Họ và tên",
+        "Họ và tên người mượn",
+        "Họ tên người mượn sách",
+        "Người mượn",
+        "Tên người mượn",
+        "Họ tên độc giả",
+        "Độc giả",
+        "Cán bộ mượn",
+        "Họ tên CBCS",
+      ],
+      required: true,
+      transform: (v) => (v !== undefined && v !== null ? String(v).trim() : ""),
+    },
+    {
+      key: "ma_so_sach",
+      label: "Mã sách",
+      aliases: ["Mã số sách"],
+      transform: cleanExcelOptionalText,
+    },
+    {
+      key: "ten_sach",
+      label: "Tên sách",
+      aliases: ["Sách", "Tên đầu sách", "Tên sách & Mã sách", "Tên tài liệu"],
+      required: true,
+      transform: (v) => (v !== undefined && v !== null ? String(v).trim() : ""),
+    },
     {
       key: "thoi_gian_muon",
       label: "Ngày mượn",
@@ -397,19 +437,33 @@ function MuonTraPage() {
       aliases: ["Thời gian trả"],
       transform: (v) => parseExcelDate(v),
     },
-    { key: "ghi_chu", label: "Ghi chú", aliases: ["Ghi chú"] },
+    { key: "ghi_chu", label: "Ghi chú", aliases: ["Ghi chú"], transform: cleanExcelOptionalText },
   ];
 
   async function handleImportMuonTra(importedRows: Record<string, unknown>[]) {
     const currentMaxStt = rows.reduce((max, r) => Math.max(max, r.stt || 0), 0);
-    const toInsert = importedRows.map((r, idx) => ({
-      stt: r.stt ? Number(r.stt) : currentMaxStt + idx + 1,
-      ho_ten: String(r.ho_ten || "").trim(),
-      ten_sach: String(r.ten_sach || "").trim(),
-      thoi_gian_muon: r.thoi_gian_muon || format(new Date(), "yyyy-MM-dd"),
-      thoi_gian_tra: r.thoi_gian_tra || null,
-      ghi_chu: r.ghi_chu ? String(r.ghi_chu).trim() : null,
-    }));
+    const toInsert = importedRows.map((r, idx) => {
+      const rowStt = r.stt ? Number(r.stt) : currentMaxStt + idx + 1;
+      const tenSach = String(r.ten_sach || "").trim();
+      const rawMaSoSach = cleanExcelOptionalText(r.ma_so_sach);
+      const matchedBook =
+        (rawMaSoSach &&
+          registeredBooks.find(
+            (b) => (b.ma_so_sach || "").trim().toLowerCase() === rawMaSoSach.toLowerCase(),
+          )) ||
+        registeredBooks.find((b) => b.ten_sach.trim().toLowerCase() === tenSach.toLowerCase());
+
+      return {
+        stt: rowStt,
+        ma_the: cleanExcelOptionalText(r.ma_the) || generateMaThe(rowStt),
+        ho_ten: String(r.ho_ten || "").trim(),
+        ten_sach: tenSach || matchedBook?.ten_sach || "",
+        ma_so_sach: rawMaSoSach || matchedBook?.ma_so_sach || null,
+        thoi_gian_muon: r.thoi_gian_muon || format(new Date(), "yyyy-MM-dd"),
+        thoi_gian_tra: r.thoi_gian_tra || null,
+        ghi_chu: cleanExcelOptionalText(r.ghi_chu),
+      };
+    });
 
     const { error } = await db.from("muon_tra").insert(toInsert);
     if (error) throw error;
@@ -579,9 +633,10 @@ function MuonTraPage() {
                 <div className="space-y-1">
                   <Label>Họ tên người mượn *</Label>
                   <Input
-                    placeholder="Nhập họ tên người mượn"
+                    placeholder="Nhập đầy đủ cấp bậc, họ tên người mượn"
                     value={editing?.ho_ten ?? ""}
                     onChange={(e) => setEditing({ ...editing, ho_ten: e.target.value })}
+                    className="h-10 text-sm"
                   />
                 </div>
 
@@ -594,18 +649,16 @@ function MuonTraPage() {
                         Chọn từ danh mục sách
                       </span>
                     </Label>
-                    {isMobile && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-7 px-2 text-xs border-primary/40 text-primary"
-                        onClick={() => setEditDialogScannerOpen(true)}
-                      >
-                        <ScanLine className="mr-1 h-3.5 w-3.5" />
-                        Quét QR
-                      </Button>
-                    )}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 px-2 text-xs border-primary/40 text-primary"
+                      onClick={() => setEditDialogScannerOpen(true)}
+                    >
+                      <ScanLine className="mr-1 h-3.5 w-3.5" />
+                      Quét QR
+                    </Button>
                   </div>
 
                   <Popover open={bookPopoverOpen} onOpenChange={setBookPopoverOpen}>
@@ -716,10 +769,11 @@ function MuonTraPage() {
                 <div className="space-y-1">
                   <Label>Ghi chú</Label>
                   <Textarea
-                    rows={2}
-                    placeholder="Tình trạng mượn/trả..."
+                    rows={3}
+                    placeholder="Tình trạng mượn/trả, mục đích mượn..."
                     value={editing?.ghi_chu ?? ""}
                     onChange={(e) => setEditing({ ...editing, ghi_chu: e.target.value })}
+                    className="min-h-[76px] text-sm leading-relaxed"
                   />
                 </div>
               </div>

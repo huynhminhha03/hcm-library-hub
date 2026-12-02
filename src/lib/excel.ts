@@ -91,7 +91,7 @@ export function parseExcelDate(val: any): string | null {
   }
 
   const str = String(val).trim();
-  if (!str) return null;
+  if (!str || str === "—" || str === "–" || str === "-") return null;
 
   // If already YYYY-MM-DD
   if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {

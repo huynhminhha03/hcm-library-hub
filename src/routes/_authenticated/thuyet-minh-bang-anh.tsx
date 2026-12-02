@@ -60,6 +60,7 @@ import {
   updateThuyetMinhVideo,
   deleteThuyetMinhVideo,
   resolveThuyetMinhVideoUrl,
+  resolveThuyetMinhDownloadUrl,
   formatVideoFileSize,
 } from "@/lib/thuyet-minh-storage";
 import { Progress } from "@/components/ui/progress";
@@ -80,13 +81,24 @@ const VIDEO_SORT_OPTIONS: SortOption<VideoSortKey>[] = [
   { key: "created_at", label: "Ngày lưu" },
 ];
 
-function useResolvedVideoUrl(item: ThuyetMinhVideoItem | null) {
+const CHUNKED_THRESHOLD_BYTES = 40 * 1024 * 1024;
+const LARGE_VIDEO_WARNING_BYTES = 300 * 1024 * 1024;
+
+function useResolvedVideoUrl(item: ThuyetMinhVideoItem | null, autoLoad = true) {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadProgress, setLoadProgress] = useState<number>(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [requestedId, setRequestedId] = useState<string | null>(null);
+
+  const shouldLoad = Boolean(item && (!item.is_chunked || autoLoad || requestedId === item.id));
 
   useEffect(() => {
-    if (!item) {
-      setVideoUrl(null);
+    setVideoUrl(null);
+    setLoadProgress(0);
+    setLoadError(null);
+    if (!item || !shouldLoad) {
+      setLoading(false);
       return;
     }
 
@@ -94,7 +106,11 @@ function useResolvedVideoUrl(item: ThuyetMinhVideoItem | null) {
     let objectUrlToRevoke: string | null = null;
     setLoading(true);
 
-    resolveThuyetMinhVideoUrl(item)
+    resolveThuyetMinhVideoUrl(item, {
+      onProgress: (pct) => {
+        if (!cancelled) setLoadProgress(pct);
+      },
+    })
       .then((resolved) => {
         if (cancelled) {
           if (resolved?.isObjectUrl) URL.revokeObjectURL(resolved.url);
@@ -109,7 +125,10 @@ function useResolvedVideoUrl(item: ThuyetMinhVideoItem | null) {
       })
       .catch((err) => {
         console.error("Không thể tải video:", err);
-        if (!cancelled) setVideoUrl(null);
+        if (!cancelled) {
+          setVideoUrl(null);
+          setLoadError(err instanceof Error ? err.message : "Không thể tải video");
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -121,9 +140,13 @@ function useResolvedVideoUrl(item: ThuyetMinhVideoItem | null) {
         URL.revokeObjectURL(objectUrlToRevoke);
       }
     };
-  }, [item]);
+  }, [item, shouldLoad]);
 
-  return { videoUrl, loading };
+  const triggerLoad = () => {
+    if (item) setRequestedId(item.id);
+  };
+
+  return { videoUrl, loading, loadProgress, loadError, triggerLoad };
 }
 
 function VideoCardPlayer({
@@ -133,19 +156,29 @@ function VideoCardPlayer({
   item: ThuyetMinhVideoItem;
   onExpand: (item: ThuyetMinhVideoItem) => void;
 }) {
-  const { videoUrl, loading } = useResolvedVideoUrl(item);
+  const { videoUrl, loading, loadProgress, loadError, triggerLoad } = useResolvedVideoUrl(
+    item,
+    !item.is_chunked,
+  );
 
   return (
     <div className="relative aspect-video w-full bg-black/90 overflow-hidden group/player">
       {loading ? (
-        <div className="flex h-full w-full items-center justify-center text-white/70">
+        <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-6 text-white/80">
           <Loader2 className="h-6 w-6 animate-spin" />
+          {item.is_chunked && (
+            <div className="w-full max-w-[200px] space-y-1 text-center">
+              <div className="text-[11px]">Đang tải dữ liệu video ({loadProgress}%)...</div>
+              <Progress value={loadProgress} className="h-1.5" />
+            </div>
+          )}
         </div>
       ) : videoUrl ? (
         <>
           <video
             src={videoUrl}
             controls
+            autoPlay={Boolean(item.is_chunked)}
             preload="metadata"
             className="h-full w-full object-contain"
           />
@@ -160,6 +193,40 @@ function VideoCardPlayer({
             <Maximize2 className="h-3.5 w-3.5" />
           </Button>
         </>
+      ) : item.is_chunked ? (
+        <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 p-4 text-center text-white/80">
+          <FileVideo className="h-8 w-8 text-white/60" />
+          <div className="space-y-0.5">
+            <div className="text-xs font-medium text-white">
+              Video dung lượng lớn ({formatVideoFileSize(item.file_size)})
+            </div>
+            <div className="text-[11px] text-white/60">
+              {loadError || "Đã chia nhỏ trên Supabase · Nhấn để nạp và phát"}
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="h-7 gap-1 text-xs"
+              onClick={triggerLoad}
+            >
+              <Play className="h-3 w-3" />
+              Phát video
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 gap-1 text-xs text-white/80 hover:text-white hover:bg-white/10"
+              onClick={() => onExpand(item)}
+            >
+              <Maximize2 className="h-3 w-3" />
+              Xem lớn
+            </Button>
+          </div>
+        </div>
       ) : (
         <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-white/60 text-xs">
           <FileVideo className="h-8 w-8 opacity-60" />
@@ -187,10 +254,16 @@ function ThuyetMinhBangAnhPage() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadDetail, setUploadDetail] = useState<string>("");
 
   // Theater / Player modal state
   const [viewingItem, setViewingItem] = useState<ThuyetMinhVideoItem | null>(null);
-  const { videoUrl: viewingVideoUrl, loading: viewingLoading } = useResolvedVideoUrl(viewingItem);
+  const {
+    videoUrl: viewingVideoUrl,
+    loading: viewingLoading,
+    loadProgress: viewingProgress,
+    loadError: viewingError,
+  } = useResolvedVideoUrl(viewingItem, true);
 
   // Delete confirmation state
   const [deleteTarget, setDeleteTarget] = useState<ThuyetMinhVideoItem | null>(null);
@@ -285,14 +358,17 @@ function ThuyetMinhBangAnhPage() {
 
     setSaving(true);
     setUploadProgress(selectedFile ? 0 : null);
+    setUploadDetail("");
     try {
       if (editingItem) {
         await updateThuyetMinhVideo(editingItem.id, {
           tieu_de: tieuDe,
           mo_ta: moTa,
           file: selectedFile,
-          storageMode: editingItem.storage_mode,
-          onProgress: (pct) => setUploadProgress(pct),
+          onProgress: (pct, detail) => {
+            setUploadProgress(pct);
+            if (detail) setUploadDetail(detail);
+          },
         });
         toast.success("Đã cập nhật video thuyết minh bảng ảnh");
       } else if (selectedFile) {
@@ -300,12 +376,14 @@ function ThuyetMinhBangAnhPage() {
           tieu_de: tieuDe,
           mo_ta: moTa,
           file: selectedFile,
-          mode: storageMode,
-          onProgress: (pct) => setUploadProgress(pct),
+          onProgress: (pct, detail) => {
+            setUploadProgress(pct);
+            if (detail) setUploadDetail(detail);
+          },
         });
         toast.success(
-          storageMode === "server"
-            ? "Đã upload và lưu video lên máy chủ thành công"
+          storageMode === "supabase"
+            ? "Đã upload và lưu video lên Supabase thành công"
             : "Đã lưu video thuyết minh bảng ảnh",
         );
       }
@@ -318,13 +396,14 @@ function ThuyetMinhBangAnhPage() {
     } finally {
       setSaving(false);
       setUploadProgress(null);
+      setUploadDetail("");
     }
   }
 
   async function handleConfirmDelete() {
     if (!deleteTarget) return;
     try {
-      await deleteThuyetMinhVideo(deleteTarget.id, deleteTarget.storage_mode);
+      await deleteThuyetMinhVideo(deleteTarget.id);
       toast.success(`Đã xoá "${deleteTarget.tieu_de}"`);
       if (viewingItem?.id === deleteTarget.id) {
         setViewingItem(null);
@@ -337,10 +416,19 @@ function ThuyetMinhBangAnhPage() {
   }
 
   async function handleDownloadVideo(item: ThuyetMinhVideoItem) {
+    const toastId = item.is_chunked
+      ? toast.loading(`Đang tải dữ liệu "${item.tieu_de}" để lưu xuống...`)
+      : undefined;
     try {
-      const resolved = await resolveThuyetMinhVideoUrl(item);
+      const resolved = await resolveThuyetMinhDownloadUrl(item, {
+        onProgress: (pct) => {
+          if (toastId !== undefined) {
+            toast.loading(`Đang chuẩn bị file tải xuống (${pct}%)...`, { id: toastId });
+          }
+        },
+      });
       if (!resolved) {
-        toast.error("Không tìm thấy dữ liệu video để tải xuống");
+        toast.error("Không tìm thấy dữ liệu video để tải xuống", { id: toastId });
         return;
       }
       const link = document.createElement("a");
@@ -349,11 +437,14 @@ function ThuyetMinhBangAnhPage() {
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      if (toastId !== undefined) {
+        toast.success("Đang tải video xuống thiết bị", { id: toastId });
+      }
       if (resolved.isObjectUrl) {
-        setTimeout(() => URL.revokeObjectURL(resolved.url), 2000);
+        setTimeout(() => URL.revokeObjectURL(resolved.url), 60_000);
       }
     } catch {
-      toast.error("Không thể tải xuống video");
+      toast.error("Không thể tải xuống video", { id: toastId });
     }
   }
 
@@ -367,9 +458,11 @@ function ThuyetMinhBangAnhPage() {
             Thuyết minh bảng ảnh
           </h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            {storageMode === "server"
-              ? "Lưu trữ và trình chiếu các video thuyết minh bảng ảnh trực tiếp trên máy chủ web"
-              : "Lưu trữ và trình chiếu các video thuyết minh bảng ảnh cục bộ trên trình duyệt"}
+            {storageMode === "supabase"
+              ? "Lưu trữ và trình chiếu các video thuyết minh bảng ảnh đồng bộ trực tuyến trên Supabase"
+              : storageMode === "server"
+                ? "Lưu trữ và trình chiếu các video thuyết minh bảng ảnh trực tiếp trên máy chủ web"
+                : "Lưu trữ và trình chiếu các video thuyết minh bảng ảnh cục bộ trên trình duyệt"}
           </p>
         </div>
 
@@ -380,8 +473,12 @@ function ThuyetMinhBangAnhPage() {
             title={loadResult?.storageDir || undefined}
           >
             <HardDrive className="h-3.5 w-3.5 text-primary" />
-            {storageMode === "server" ? "Máy chủ" : "Trình duyệt"} · {items.length} video ·{" "}
-            {formatVideoFileSize(totalSize)}
+            {storageMode === "supabase"
+              ? "Supabase Cloud"
+              : storageMode === "server"
+                ? "Máy chủ"
+                : "Trình duyệt"}{" "}
+            · {items.length} video · {formatVideoFileSize(totalSize)}
           </Badge>
           <Button size="sm" onClick={openCreateDialog} className="gap-1.5 text-xs">
             <Plus className="h-4 w-4" />
@@ -672,9 +769,11 @@ function ThuyetMinhBangAnhPage() {
               {editingItem ? "Chỉnh sửa video thuyết minh" : "Thêm video thuyết minh bảng ảnh"}
             </DialogTitle>
             <DialogDescription>
-              {storageMode === "server"
-                ? "Nhập tiêu đề, mô tả nội dung và chọn file video để tải thẳng lên máy chủ web."
-                : "Nhập tiêu đề, mô tả nội dung và chọn file video từ máy tính để lưu cục bộ."}
+              {storageMode === "supabase"
+                ? "Nhập tiêu đề, mô tả nội dung và chọn file video từ máy để tải lên Supabase Storage (tự động chia nhỏ nếu file lớn hơn 40 MB)."
+                : storageMode === "server"
+                  ? "Nhập tiêu đề, mô tả nội dung và chọn file video để tải thẳng lên máy chủ web."
+                  : "Nhập tiêu đề, mô tả nội dung và chọn file video từ máy tính để lưu cục bộ."}
             </DialogDescription>
           </DialogHeader>
 
@@ -738,10 +837,26 @@ function ThuyetMinhBangAnhPage() {
                 ) : (
                   <div className="text-xs text-muted-foreground">
                     <p className="font-medium text-foreground">Nhấn để chọn file video từ máy</p>
-                    <p className="mt-0.5">Hỗ trợ MP4, WebM, MOV, AVI...</p>
+                    <p className="mt-0.5">
+                      Hỗ trợ MP4, WebM, MOV, AVI (tự động chia nhỏ nếu &gt; 40 MB)
+                    </p>
                   </div>
                 )}
               </div>
+
+              {selectedFile && selectedFile.size > CHUNKED_THRESHOLD_BYTES && (
+                <div
+                  className={
+                    selectedFile.size > LARGE_VIDEO_WARNING_BYTES
+                      ? "rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+                      : "rounded-md border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-xs text-blue-800 dark:text-blue-200"
+                  }
+                >
+                  {selectedFile.size > LARGE_VIDEO_WARNING_BYTES
+                    ? "Video dung lượng rất lớn (> 300 MB): hệ thống vẫn tự động chia nhỏ thành nhiều phần để tải lên, nhưng trình duyệt di động có thể tải chậm và tốn nhiều dung lượng Supabase (gói Free tối đa 1 GB). Khuyên dùng MP4 đã nén dưới 150 MB."
+                    : "File lớn hơn 40 MB: hệ thống sẽ tự động chia thành các phần 10 MB để tải lên Supabase Storage ổn định và không bị giới hạn 50 MB/file."}
+                </div>
+              )}
 
               {previewUrl && (
                 <div className="overflow-hidden rounded-md border bg-black aspect-video mt-2">
@@ -751,9 +866,11 @@ function ThuyetMinhBangAnhPage() {
 
               {saving && uploadProgress !== null && (
                 <div className="space-y-1.5 pt-2">
-                  <div className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span>Đang tải video lên máy chủ...</span>
-                    <span className="font-medium text-foreground">{uploadProgress}%</span>
+                  <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span className="truncate">
+                      {uploadDetail || "Đang tải video lên Supabase..."}
+                    </span>
+                    <span className="font-medium text-foreground shrink-0">{uploadProgress}%</span>
                   </div>
                   <Progress value={uploadProgress} />
                 </div>
@@ -780,8 +897,16 @@ function ThuyetMinhBangAnhPage() {
             <>
               <div className="bg-black aspect-video w-full">
                 {viewingLoading ? (
-                  <div className="flex h-full w-full items-center justify-center text-white">
+                  <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-6 text-white">
                     <Loader2 className="h-8 w-8 animate-spin" />
+                    {viewingItem.is_chunked && (
+                      <div className="w-full max-w-xs space-y-1.5 text-center">
+                        <div className="text-xs text-white/80">
+                          Đang tải dữ liệu video lớn ({viewingProgress}%)...
+                        </div>
+                        <Progress value={viewingProgress} className="h-1.5" />
+                      </div>
+                    )}
                   </div>
                 ) : viewingVideoUrl ? (
                   <video
@@ -791,8 +916,9 @@ function ThuyetMinhBangAnhPage() {
                     className="h-full w-full object-contain"
                   />
                 ) : (
-                  <div className="flex h-full w-full items-center justify-center text-white/70 text-sm">
-                    Không thể tải video
+                  <div className="flex h-full w-full flex-col items-center justify-center gap-1 px-4 text-center text-white/70 text-sm">
+                    <span>Không thể tải video</span>
+                    {viewingError && <span className="text-xs text-white/50">{viewingError}</span>}
                   </div>
                 )}
               </div>
@@ -844,8 +970,9 @@ function ThuyetMinhBangAnhPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Xoá video thuyết minh?</AlertDialogTitle>
             <AlertDialogDescription>
-              Bạn có chắc muốn xoá video &ldquo;{deleteTarget?.tieu_de}&rdquo;? Dữ liệu video sẽ bị
-              xoá khỏi trình duyệt và không thể hoàn tác.
+              Bạn có chắc muốn xoá video &ldquo;{deleteTarget?.tieu_de}&rdquo;? Dữ liệu video trên{" "}
+              {storageMode === "supabase" ? "Supabase Storage" : "hệ thống"} sẽ bị xoá và không thể
+              hoàn tác.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

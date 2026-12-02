@@ -7,6 +7,7 @@ import { MuonTraExistingRow } from "@/components/muon-nhieu-sach-tab";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -727,14 +728,14 @@ export function QuetHangLoatMuonTraTab({
               </div>
 
               {borrowGroupMode === "single" && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   <div className="space-y-1">
                     <Label className="text-xs font-semibold">Họ tên người mượn *</Label>
                     <Input
-                      placeholder="Nhập họ tên..."
+                      placeholder="Ví dụ: Trung uý Nguyễn Văn A"
                       value={sharedBorrower}
                       onChange={(e) => setSharedBorrower(e.target.value)}
-                      className="h-9 text-xs bg-background"
+                      className="h-9 text-sm bg-background"
                     />
                   </div>
                   <div className="space-y-1">
@@ -746,7 +747,7 @@ export function QuetHangLoatMuonTraTab({
                       placeholder="Để trống tự cấp TM-xxx"
                       value={sharedCardCode}
                       onChange={(e) => setSharedCardCode(e.target.value)}
-                      className="h-9 text-xs font-mono bg-background"
+                      className="h-9 text-sm font-mono bg-background"
                     />
                   </div>
                   <div className="space-y-1">
@@ -755,16 +756,17 @@ export function QuetHangLoatMuonTraTab({
                       type="date"
                       value={sharedBorrowDate}
                       onChange={(e) => setSharedBorrowDate(e.target.value)}
-                      className="h-9 text-xs bg-background"
+                      className="h-9 text-sm bg-background"
                     />
                   </div>
-                  <div className="space-y-1">
+                  <div className="space-y-1 sm:col-span-2 lg:col-span-3">
                     <Label className="text-xs font-semibold">Ghi chú chung</Label>
-                    <Input
-                      placeholder="Ghi chú..."
+                    <Textarea
+                      rows={2}
+                      placeholder="Nhập mục đích mượn, thời hạn dự kiến hoặc lưu ý..."
                       value={sharedBorrowNote}
                       onChange={(e) => setSharedBorrowNote(e.target.value)}
-                      className="h-9 text-xs bg-background"
+                      className="min-h-[58px] text-sm bg-background leading-relaxed resize-y"
                     />
                   </div>
                 </div>
@@ -818,58 +820,84 @@ export function QuetHangLoatMuonTraTab({
                     </div>
 
                     {borrowGroupMode === "multiple" ? (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                        <Input
-                          placeholder="Họ tên người mượn *"
-                          value={item.ho_ten}
-                          onChange={(e) =>
-                            setBorrowQueue((prev) =>
-                              prev.map((b) =>
-                                b.key === item.key ? { ...b, ho_ten: e.target.value } : b,
-                              ),
-                            )
-                          }
-                          className="h-8 text-xs"
-                        />
-                        <Input
-                          placeholder="Mã thẻ (TM-xxx)"
-                          value={item.ma_the}
-                          onChange={(e) =>
-                            setBorrowQueue((prev) =>
-                              prev.map((b) =>
-                                b.key === item.key ? { ...b, ma_the: e.target.value } : b,
-                              ),
-                            )
-                          }
-                          className="h-8 text-xs font-mono"
-                        />
-                        <Input
-                          type="date"
-                          value={item.thoi_gian_muon}
-                          onChange={(e) =>
-                            setBorrowQueue((prev) =>
-                              prev.map((b) =>
-                                b.key === item.key ? { ...b, thoi_gian_muon: e.target.value } : b,
-                              ),
-                            )
-                          }
-                          className="h-8 text-xs"
-                        />
-                        <Input
-                          placeholder="Ghi chú..."
-                          value={item.ghi_chu}
-                          onChange={(e) =>
-                            setBorrowQueue((prev) =>
-                              prev.map((b) =>
-                                b.key === item.key ? { ...b, ghi_chu: e.target.value } : b,
-                              ),
-                            )
-                          }
-                          className="h-8 text-xs"
-                        />
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        <div className="space-y-1">
+                          <Label className="text-[11px] font-semibold text-muted-foreground">
+                            Họ tên người mượn *
+                          </Label>
+                          <Input
+                            placeholder="Nhập đầy đủ cấp bậc, họ tên..."
+                            value={item.ho_ten}
+                            onChange={(e) =>
+                              setBorrowQueue((prev) =>
+                                prev.map((b) =>
+                                  b.key === item.key ? { ...b, ho_ten: e.target.value } : b,
+                                ),
+                              )
+                            }
+                            className="h-9 text-sm"
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="space-y-1">
+                            <Label className="text-[11px] font-semibold text-muted-foreground">
+                              Mã thẻ
+                            </Label>
+                            <Input
+                              placeholder="TM-xxx"
+                              value={item.ma_the}
+                              onChange={(e) =>
+                                setBorrowQueue((prev) =>
+                                  prev.map((b) =>
+                                    b.key === item.key ? { ...b, ma_the: e.target.value } : b,
+                                  ),
+                                )
+                              }
+                              className="h-9 text-sm font-mono"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <Label className="text-[11px] font-semibold text-muted-foreground">
+                              Ngày mượn
+                            </Label>
+                            <Input
+                              type="date"
+                              value={item.thoi_gian_muon}
+                              onChange={(e) =>
+                                setBorrowQueue((prev) =>
+                                  prev.map((b) =>
+                                    b.key === item.key
+                                      ? { ...b, thoi_gian_muon: e.target.value }
+                                      : b,
+                                  ),
+                                )
+                              }
+                              className="h-9 text-sm"
+                            />
+                          </div>
+                        </div>
+                        <div className="space-y-1 sm:col-span-2">
+                          <Label className="text-[11px] font-semibold text-muted-foreground">
+                            Ghi chú
+                          </Label>
+                          <Textarea
+                            rows={2}
+                            placeholder="Nhập ghi chú cho cuốn sách này..."
+                            value={item.ghi_chu}
+                            onChange={(e) =>
+                              setBorrowQueue((prev) =>
+                                prev.map((b) =>
+                                  b.key === item.key ? { ...b, ghi_chu: e.target.value } : b,
+                                ),
+                              )
+                            }
+                            className="min-h-[56px] text-sm leading-relaxed resize-y"
+                          />
+                        </div>
                       </div>
                     ) : (
-                      <Input
+                      <Textarea
+                        rows={2}
                         placeholder="Ghi chú riêng cho cuốn này (tùy chọn)..."
                         value={item.ghi_chu}
                         onChange={(e) =>
@@ -879,7 +907,7 @@ export function QuetHangLoatMuonTraTab({
                             ),
                           )
                         }
-                        className="h-8 text-xs bg-muted/20"
+                        className="min-h-[54px] text-sm bg-muted/20 leading-relaxed resize-y"
                       />
                     )}
                   </div>

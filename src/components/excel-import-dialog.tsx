@@ -9,16 +9,8 @@ import {
   DialogFooter,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import {
   FileUp,
@@ -252,7 +244,7 @@ export function ExcelImportDialog({
           {buttonText}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-4xl max-h-[90vh] flex flex-col">
+      <DialogContent className="max-w-[95vw] xl:max-w-6xl w-[calc(100vw-1.5rem)] sm:w-full max-h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-xl">
             <FileSpreadsheet className="h-5 w-5 text-emerald-600" />
@@ -261,7 +253,7 @@ export function ExcelImportDialog({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 my-2 flex-1 overflow-hidden flex flex-col">
+        <div className="space-y-3 my-2 min-h-0 flex-1 overflow-hidden flex flex-col">
           {/* Top Actions: Template Download & File Selector */}
           <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-muted/40 rounded-lg border">
             <div className="flex items-center gap-2">
@@ -326,14 +318,14 @@ export function ExcelImportDialog({
 
           {/* Preview Table */}
           {parsedRows.length > 0 ? (
-            <ScrollArea className="flex-1 border rounded-md max-h-[360px]">
-              <Table>
-                <TableHeader className="bg-muted/80 sticky top-0 z-10 backdrop-blur">
+            <div className="min-h-0 flex-1 border rounded-md overflow-auto bg-background max-h-[52vh]">
+              <table className="w-full caption-bottom text-sm min-w-max">
+                <TableHeader className="bg-muted/95 sticky top-0 z-10 backdrop-blur">
                   <TableRow>
-                    <TableHead className="w-[50px] text-center">#</TableHead>
-                    <TableHead className="w-[100px]">Trạng thái</TableHead>
+                    <TableHead className="w-[48px] text-center whitespace-nowrap px-3">#</TableHead>
+                    <TableHead className="whitespace-nowrap px-3">Trạng thái</TableHead>
                     {columns.map((col) => (
-                      <TableHead key={col.key}>
+                      <TableHead key={col.key} className="whitespace-nowrap px-3">
                         {col.label} {col.required && <span className="text-destructive">*</span>}
                       </TableHead>
                     ))}
@@ -344,10 +336,10 @@ export function ExcelImportDialog({
                     const hasError = row._errors.length > 0;
                     return (
                       <TableRow key={idx} className={hasError ? "bg-destructive/5" : ""}>
-                        <TableCell className="text-center text-xs text-muted-foreground">
+                        <TableCell className="text-center text-xs text-muted-foreground px-3 py-2 align-top">
                           {idx + 1}
                         </TableCell>
-                        <TableCell>
+                        <TableCell className="px-3 py-2 align-top whitespace-nowrap">
                           {hasError ? (
                             <Badge
                               variant={row._isDuplicate ? "outline" : "destructive"}
@@ -363,7 +355,7 @@ export function ExcelImportDialog({
                           ) : (
                             <Badge
                               variant="outline"
-                              className="bg-emerald-500/10 text-emerald-700 border-emerald-500/20 text-[10px] py-0 px-1.5 gap-1"
+                              className="bg-emerald-500/10 text-emerald-700 border-emerald-500/20 text-[10px] py-0 px-1.5 gap-1 whitespace-nowrap"
                             >
                               <CheckCircle2 className="h-3 w-3" />
                               Hợp lệ
@@ -371,7 +363,10 @@ export function ExcelImportDialog({
                           )}
                         </TableCell>
                         {columns.map((col) => (
-                          <TableCell key={col.key} className="text-xs">
+                          <TableCell
+                            key={col.key}
+                            className="text-xs px-3 py-2 align-top max-w-[240px] whitespace-normal break-words"
+                          >
                             {row[col.key] !== null && row[col.key] !== undefined
                               ? String(row[col.key])
                               : "—"}
@@ -381,8 +376,8 @@ export function ExcelImportDialog({
                     );
                   })}
                 </TableBody>
-              </Table>
-            </ScrollArea>
+              </table>
+            </div>
           ) : (
             <div className="flex-1 border border-dashed rounded-md flex flex-col items-center justify-center p-8 text-center bg-muted/20">
               <FileSpreadsheet className="h-10 w-10 text-muted-foreground/40 mb-2" />

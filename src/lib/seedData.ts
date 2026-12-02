@@ -78,10 +78,17 @@ export async function seedSampleData() {
     const { error: errCapPhat } = await db.from("cap_phat_bao").insert(sampleCapPhatBao);
     if (errCapPhat) console.error("Lỗi seed cấp phát báo:", errCapPhat);
 
-    // 2b. Seed Vi Tri
-    const { INITIAL_VI_TRI_DATA } = await import("@/lib/db");
-    const { error: errViTri } = await db.from("vi_tri").upsert(INITIAL_VI_TRI_DATA, { onConflict: "id" });
+    // 2b. Seed Vi Tri & Don Vi
+    const { INITIAL_VI_TRI_DATA, INITIAL_DON_VI_DATA } = await import("@/lib/db");
+    const { error: errViTri } = await db
+      .from("vi_tri")
+      .upsert(INITIAL_VI_TRI_DATA, { onConflict: "ten" });
     if (errViTri) console.error("Lỗi seed vị trí:", errViTri);
+
+    const { error: errDonVi } = await db
+      .from("don_vi")
+      .upsert(INITIAL_DON_VI_DATA, { onConflict: "ten" });
+    if (errDonVi) console.error("Lỗi seed đơn vị:", errDonVi);
 
     // 3. Seed Books (Đăng ký sách)
     const sampleBooks = [

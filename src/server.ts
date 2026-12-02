@@ -48,6 +48,10 @@ export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       const pathname = new URL(request.url).pathname;
+      if (pathname.startsWith("/api/auth/")) {
+        const { handleAdminAuthApi } = await import("./server/admin-auth-api");
+        return await handleAdminAuthApi(request);
+      }
       if (pathname.startsWith("/api/thuyet-minh-videos")) {
         const { handleThuyetMinhVideoApi } = await import("./server/thuyet-minh-video-api");
         return await handleThuyetMinhVideoApi(request);
