@@ -53,8 +53,9 @@ import {
 } from "lucide-react";
 import { exportToExcel, parseExcelDate } from "@/lib/excel";
 import { ExcelImportDialog, ColumnDef } from "@/components/excel-import-dialog";
+import { ExcelHoatDongDialog } from "@/components/excel-hoat-dong-dialog";
 import { createFileRoute } from "@tanstack/react-router";
-import { format } from "date-fns";
+import { format, startOfWeek, endOfWeek, isWithinInterval, parseISO } from "date-fns";
 
 export const Route = createFileRoute("/_authenticated/hoat-dong")({ component: HDPage });
 
@@ -169,6 +170,7 @@ function formatTimeRangeVN(
 function HDPage() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [openExcelDialog, setOpenExcelDialog] = useState(false);
   const [editing, setEditing] = useState<Partial<H> | null>(null);
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
 
@@ -181,6 +183,7 @@ function HDPage() {
   const [search, setSearch] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [timeFilter, setTimeFilter] = useState<"all" | "day" | "week" | "month">("all");
 
   const { data: rows = [] } = useQuery({
     queryKey: ["hoat_dong"],
@@ -192,6 +195,12 @@ function HDPage() {
   });
 
   const filteredRows = useMemo(() => {
+    const todayStr = format(new Date(), "yyyy-MM-dd");
+    const todayMonthStr = format(new Date(), "yyyy-MM");
+    const now = new Date();
+    const weekStart = startOfWeek(now, { weekStartsOn: 1 });
+    const weekEnd = endOfWeek(now, { weekStartsOn: 1 });
+
     return rows.filter((r) => {
       const q = search.trim().toLowerCase();
       if (q) {
@@ -200,28 +209,50 @@ function HDPage() {
         const matchStt = String(r.stt).includes(q);
         if (!matchContent && !matchResult && !matchStt) return false;
       }
-      const rDate = r.thoi_gian.slice(0, 10);
-      if (startDate && rDate < startDate) return false;
-      if (endDate && rDate > endDate) return false;
+
+      const rDateStr = r.thoi_gian.slice(0, 10);
+
+      // Custom date range inputs override quick timeFilter
+      if (startDate && rDateStr < startDate) return false;
+      if (endDate && rDateStr > endDate) return false;
+
+      // Time Quick Filter: day, week, month, all
+      if (!startDate && !endDate && timeFilter !== "all") {
+        if (timeFilter === "day") {
+          if (rDateStr !== todayStr) return false;
+        } else if (timeFilter === "month") {
+          if (rDateStr.slice(0, 7) !== todayMonthStr) return false;
+        } else if (timeFilter === "week") {
+          try {
+            const rDateObj = parseISO(rDateStr);
+            if (!isWithinInterval(rDateObj, { start: weekStart, end: weekEnd })) {
+              return false;
+            }
+          } catch {
+            return false;
+          }
+        }
+      }
 
       return true;
     });
-  }, [rows, search, startDate, endDate]);
+  }, [rows, search, startDate, endDate, timeFilter]);
 
-  // Statistics
+  // Statistics dynamically calculated for filtered rows
   const metrics = useMemo(() => {
-    const totalCount = rows.length;
-    const totalParticipants = rows.reduce((acc, r) => acc + (r.quan_so || 0), 0);
-    const latestActivity = rows[rows.length - 1]?.thoi_gian || null;
+    const totalCount = filteredRows.length;
+    const totalParticipants = filteredRows.reduce((acc, r) => acc + (r.quan_so || 0), 0);
+    const latestActivity = filteredRows[filteredRows.length - 1]?.thoi_gian || null;
     return { totalCount, totalParticipants, latestActivity };
-  }, [rows]);
+  }, [filteredRows]);
 
-  const hasFilter = search !== "" || startDate !== "" || endDate !== "";
+  const hasFilter = search !== "" || startDate !== "" || endDate !== "" || timeFilter !== "all";
 
   function resetFilters() {
     setSearch("");
     setStartDate("");
     setEndDate("");
+    setTimeFilter("all");
   }
 
   function handleOpenModal(item?: Partial<H>) {
@@ -322,7 +353,7 @@ function HDPage() {
 
   const sampleHoatDongData = [
     {
-      "STT": 1,
+      STT: 1,
       "Nội dung": "Sinh hoạt chuyên đề Tư tưởng Hồ Chí Minh",
       "Thời gian bắt đầu": "2026-07-20 08:00",
       "Thời gian kết thúc": "2026-07-20 11:30",
@@ -330,7 +361,7 @@ function HDPage() {
       "Kết quả": "Đạt loại Giỏi",
     },
     {
-      "STT": 2,
+      STT: 2,
       "Nội dung": "Đọc báo buổi sáng và phát thanh nội bộ",
       "Thời gian bắt đầu": "2026-07-21 07:00",
       "Thời gian kết thúc": "2026-07-21 07:30",
@@ -342,9 +373,25 @@ function HDPage() {
   const hoatDongImportColumns: ColumnDef[] = [
     { key: "stt", label: "STT", aliases: ["Số thứ tự"], transform: (v) => (v ? Number(v) : null) },
     { key: "noi_dung", label: "Nội dung", aliases: ["Nội dung hoạt động"], required: true },
-    { key: "thoi_gian", label: "Thời gian bắt đầu", aliases: ["Thời gian"], required: true, transform: (v) => parseExcelDate(v) || format(new Date(), "yyyy-MM-dd HH:mm") },
-    { key: "thoi_gian_ket_thuc", label: "Thời gian kết thúc", aliases: ["Kết thúc"], transform: (v) => parseExcelDate(v) },
-    { key: "quan_so", label: "Quân số", aliases: ["Số người"], transform: (v) => (v ? Number(v) : null) },
+    {
+      key: "thoi_gian",
+      label: "Thời gian bắt đầu",
+      aliases: ["Thời gian"],
+      required: true,
+      transform: (v) => parseExcelDate(v) || format(new Date(), "yyyy-MM-dd HH:mm"),
+    },
+    {
+      key: "thoi_gian_ket_thuc",
+      label: "Thời gian kết thúc",
+      aliases: ["Kết thúc"],
+      transform: (v) => parseExcelDate(v),
+    },
+    {
+      key: "quan_so",
+      label: "Quân số",
+      aliases: ["Số người"],
+      transform: (v) => (v ? Number(v) : null),
+    },
     { key: "ket_qua", label: "Kết quả", aliases: ["Đánh giá"] },
   ];
 
@@ -444,6 +491,21 @@ function HDPage() {
             <FileDown className="mr-2 h-4 w-4 text-emerald-600" />
             Xuất Excel
           </Button>
+          <Button
+            onClick={() => setOpenExcelDialog(true)}
+            className="shadow-md bg-primary text-primary-foreground"
+          >
+            <Plus className="mr-2 h-4 w-4" />
+            Thêm hoạt động
+          </Button>
+
+          <ExcelHoatDongDialog
+            open={openExcelDialog}
+            onOpenChange={setOpenExcelDialog}
+            onSuccess={() => qc.invalidateQueries({ queryKey: ["hoat_dong"] })}
+            existingRows={rows}
+          />
+
           <Dialog
             open={open}
             onOpenChange={(v) => {
@@ -451,12 +513,6 @@ function HDPage() {
               if (!v) setEditing(null);
             }}
           >
-            <DialogTrigger asChild>
-              <Button onClick={() => handleOpenModal()} className="shadow-md">
-                <Plus className="mr-2 h-4 w-4" />
-                Thêm hoạt động
-              </Button>
-            </DialogTrigger>
             <DialogContent className="max-w-md">
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2 text-xl">
@@ -532,7 +588,7 @@ function HDPage() {
                   <Label>Kết quả thực hiện</Label>
                   <Textarea
                     rows={3}
-                    placeholder="Đánh giá kết quả, khen thưởng..."
+                    placeholder="Đánh giá kết quả..."
                     value={editing?.ket_qua ?? ""}
                     onChange={(e) => setEditing({ ...editing, ket_qua: e.target.value })}
                   />
@@ -600,11 +656,47 @@ function HDPage() {
       <Card className="p-4 bg-card border shadow-sm">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap gap-2.5 items-center flex-1 min-w-[280px]">
-            <div className="relative flex-1 min-w-[200px]">
+            {/* Time Filter Tabs */}
+            <div className="flex items-center rounded-lg border bg-muted/60 p-1 gap-1">
+              <Button
+                variant={timeFilter === "all" ? "default" : "ghost"}
+                size="sm"
+                className="h-7 px-3 text-xs font-semibold"
+                onClick={() => setTimeFilter("all")}
+              >
+                Tất cả
+              </Button>
+              <Button
+                variant={timeFilter === "day" ? "default" : "ghost"}
+                size="sm"
+                className="h-7 px-3 text-xs font-semibold"
+                onClick={() => setTimeFilter("day")}
+              >
+                Hôm nay
+              </Button>
+              <Button
+                variant={timeFilter === "week" ? "default" : "ghost"}
+                size="sm"
+                className="h-7 px-3 text-xs font-semibold"
+                onClick={() => setTimeFilter("week")}
+              >
+                Tuần này
+              </Button>
+              <Button
+                variant={timeFilter === "month" ? "default" : "ghost"}
+                size="sm"
+                className="h-7 px-3 text-xs font-semibold"
+                onClick={() => setTimeFilter("month")}
+              >
+                Tháng này
+              </Button>
+            </div>
+
+            <div className="relative flex-1 min-w-[180px]">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Tìm nội dung hoạt động, kết quả..."
-                className="pl-9 pr-8 bg-background"
+                className="pl-9 pr-8 bg-background h-9 text-xs"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -622,14 +714,14 @@ function HDPage() {
               <span>Từ ngày:</span>
               <Input
                 type="date"
-                className="w-[145px] h-9 bg-background text-xs"
+                className="w-[135px] h-9 bg-background text-xs"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
               />
               <span>Đến:</span>
               <Input
                 type="date"
-                className="w-[145px] h-9 bg-background text-xs"
+                className="w-[135px] h-9 bg-background text-xs"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
               />
@@ -640,7 +732,7 @@ function HDPage() {
                 variant="ghost"
                 size="sm"
                 onClick={resetFilters}
-                className="text-muted-foreground hover:text-foreground"
+                className="text-muted-foreground hover:text-foreground h-9 text-xs"
               >
                 <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
                 Đặt lại
@@ -655,9 +747,9 @@ function HDPage() {
             </div>
 
             {/* View Mode Switcher */}
-            <div className="flex items-center rounded-lg border bg-muted p-1">
+            <div className="flex items-center rounded-lg border bg-muted p-1 gap-1">
               <Button
-                variant={viewMode === "cards" ? "secondary" : "ghost"}
+                variant={viewMode === "cards" ? "default" : "ghost"}
                 size="sm"
                 className="h-7 px-2.5 text-xs font-medium"
                 onClick={() => setViewMode("cards")}
@@ -666,7 +758,7 @@ function HDPage() {
                 Thẻ sinh động
               </Button>
               <Button
-                variant={viewMode === "table" ? "secondary" : "ghost"}
+                variant={viewMode === "table" ? "default" : "ghost"}
                 size="sm"
                 className="h-7 px-2.5 text-xs font-medium"
                 onClick={() => setViewMode("table")}

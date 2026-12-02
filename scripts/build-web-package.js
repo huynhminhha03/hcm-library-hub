@@ -44,8 +44,17 @@ if (fs.existsSync(path.join(outputDir, "nitro.json"))) {
   fs.copyFileSync(path.join(outputDir, "nitro.json"), path.join(distWebDir, "nitro.json"));
 }
 
+// Prepare local data/thuyet-minh-videos directory inside dist-web
+const sourceVideosDir = path.join(projectRoot, "data", "thuyet-minh-videos");
+const distVideosDir = path.join(distWebDir, "data", "thuyet-minh-videos");
+fs.mkdirSync(distVideosDir, { recursive: true });
+if (fs.existsSync(sourceVideosDir)) {
+  fs.cpSync(sourceVideosDir, distVideosDir, { recursive: true });
+}
+
 // Step 4: Write start-server.mjs launcher using Nitro SSR entry
 const startServerJs = `import path from 'node:path';
+import fs from 'node:fs';
 import { exec } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -55,6 +64,10 @@ const __dirname = path.dirname(__filename);
 const PORT = process.env.PORT || '3000';
 process.env.PORT = String(PORT);
 process.env.HOST = process.env.HOST || '0.0.0.0';
+process.env.HCM_DATA_DIR = process.env.HCM_DATA_DIR || path.join(__dirname, 'data');
+
+const videoStorageDir = path.join(process.env.HCM_DATA_DIR, 'thuyet-minh-videos');
+fs.mkdirSync(videoStorageDir, { recursive: true });
 
 const url = \`http://localhost:\${PORT}\`;
 
@@ -62,6 +75,7 @@ console.log('\\n=======================================================');
 console.log('🚀 HỆ THỐNG QUẢN LÝ PHÒNG HỒ CHÍ MINH (BẢN WEB)');
 console.log('=======================================================');
 console.log(\`🌐 Web App đang chạy tại: \${url}\`);
+console.log(\`📁 Thư mục lưu video: \${videoStorageDir}\`);
 console.log('💡 Trình duyệt sẽ tự động mở trang web trong giây lát...');
 console.log('❌ Để dừng Web App, hãy đóng cửa sổ terminal này.');
 console.log('=======================================================\\n');

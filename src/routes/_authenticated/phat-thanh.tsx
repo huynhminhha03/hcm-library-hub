@@ -34,6 +34,14 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { toast } from "sonner";
 import {
   Plus,
@@ -51,6 +59,8 @@ import {
   Radio,
   Play,
   BellRing,
+  List,
+  LayoutGrid,
 } from "lucide-react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useAudioScheduler } from "@/components/AudioScheduler";
@@ -101,6 +111,7 @@ function PhatThanhPage() {
   const { playTrack } = useAudioScheduler();
 
   const [open, setOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<"table" | "grid">("table");
   const [uploading, setUploading] = useState(false);
   const [tieu_de, setTieuDe] = useState("");
   const [tuan, setTuan] = useState(1);
@@ -319,7 +330,7 @@ function PhatThanhPage() {
 
   function doExportJSON() {
     if (filteredRows.length === 0) {
-      toast.error("Không có bản tin phát thanh nào để xuất JSON");
+      toast.error("Không có bản tin phát thanh nào để xuất dữ liệu âm thanh");
       return;
     }
     const dataToExport = filteredRows.map(({ id, created_at, ...rest }) => rest);
@@ -333,7 +344,7 @@ function PhatThanhPage() {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    toast.success("Đã xuất file JSON thành công (bao gồm 100% dữ liệu âm thanh)");
+    toast.success("Đã xuất dữ liệu âm thanh thành công (bao gồm 100% file phát thanh)");
   }
 
   async function handleImportJSONFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -346,7 +357,7 @@ function PhatThanhPage() {
       const array = Array.isArray(items) ? items : items.tables?.phat_thanh || [items];
 
       if (!array || array.length === 0) {
-        toast.error("File JSON không chứa danh sách bản tin phát thanh");
+        toast.error("File dữ liệu không chứa danh sách bản tin phát thanh");
         return;
       }
 
@@ -364,10 +375,12 @@ function PhatThanhPage() {
 
       const { error } = await db.from("phat_thanh").insert(toInsert);
       if (error) throw error;
-      toast.success(`Đã nhập thành công ${toInsert.length} bản tin phát thanh từ file JSON!`);
+      toast.success(`Đã nhập thành công ${toInsert.length} bản tin phát thanh âm thanh!`);
       qc.invalidateQueries({ queryKey: ["phat_thanh"] });
     } catch (err: any) {
-      toast.error("Không thể đọc file JSON: " + (err.message || "Định dạng không đúng"));
+      toast.error(
+        "Không thể đọc file dữ liệu âm thanh: " + (err.message || "Định dạng không đúng"),
+      );
     } finally {
       if (jsonInputRef.current) jsonInputRef.current.value = "";
     }
@@ -386,7 +399,7 @@ function PhatThanhPage() {
           </p>
         </div>
         <div className="flex gap-2 flex-wrap sm:flex-nowrap">
-          {/* JSON Export/Import */}
+          {/* Audio Data Export/Import */}
           <input
             ref={jsonInputRef}
             type="file"
@@ -400,8 +413,8 @@ function PhatThanhPage() {
             onClick={() => jsonInputRef.current?.click()}
             className="shadow-sm border-blue-600/30 text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/30"
           >
-            <FileCode className="mr-2 h-4 w-4 text-blue-600 dark:text-blue-400" />
-            Nhập JSON
+            <Upload className="mr-2 h-4 w-4 text-blue-600 dark:text-blue-400" />
+            Nhập âm thanh
           </Button>
 
           <Button
@@ -410,7 +423,7 @@ function PhatThanhPage() {
             className="shadow-sm border-blue-600/30 text-blue-700 hover:bg-blue-50 dark:text-blue-400 dark:hover:bg-blue-950/30"
           >
             <Download className="mr-2 h-4 w-4 text-blue-600 dark:text-blue-400" />
-            Xuất JSON
+            Xuất âm thanh
           </Button>
           <Dialog
             open={open}
@@ -449,10 +462,7 @@ function PhatThanhPage() {
                     {gio_phat && (
                       <div className="flex items-center gap-1.5">
                         <span className="text-[11px] text-muted-foreground">Tự động phát:</span>
-                        <Switch
-                          checked={kich_hoat_tu_dong}
-                          onCheckedChange={setKichHoatTuDong}
-                        />
+                        <Switch checked={kich_hoat_tu_dong} onCheckedChange={setKichHoatTuDong} />
                       </div>
                     )}
                   </div>
@@ -901,207 +911,390 @@ function PhatThanhPage() {
             )}
           </div>
 
-          <div className="text-xs text-muted-foreground font-medium">
-            Hiển thị <span className="text-foreground font-bold">{filteredRows.length}</span> /{" "}
-            {rows.length} file (Tháng {filterThang}/{filterNam})
+          <div className="flex items-center gap-3">
+            <div className="text-xs text-muted-foreground font-medium">
+              Hiển thị <span className="text-foreground font-bold">{filteredRows.length}</span> /{" "}
+              {rows.length} file (Tháng {filterThang}/{filterNam})
+            </div>
+
+            {/* View Mode Toggle */}
+            <div className="flex items-center rounded-lg border bg-background p-1">
+              <Button
+                variant={viewMode === "table" ? "secondary" : "ghost"}
+                size="sm"
+                className="h-7 px-2.5 text-xs font-medium"
+                onClick={() => setViewMode("table")}
+              >
+                <List className="mr-1 h-3.5 w-3.5" />
+                Bảng
+              </Button>
+              <Button
+                variant={viewMode === "grid" ? "secondary" : "ghost"}
+                size="sm"
+                className="h-7 px-2.5 text-xs font-medium"
+                onClick={() => setViewMode("grid")}
+              >
+                <LayoutGrid className="mr-1 h-3.5 w-3.5" />
+                Thẻ lưới
+              </Button>
+            </div>
           </div>
         </div>
       </Card>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        {weeksToDisplay.map((wk) => (
-          <Card key={wk}>
-            <CardHeader>
-              <CardTitle className="text-base">
-                Tuần {wk}{" "}
-                <span className="text-sm font-normal text-muted-foreground">
-                  ({grouped[wk]?.length ?? 0} file)
-                </span>
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {(grouped[wk] ?? []).length === 0 && (
-                <p className="text-sm text-muted-foreground">Chưa có file</p>
-              )}
-              {(grouped[wk] ?? []).map((r) => {
-                const isAutoActive = r.kich_hoat_tu_dong !== false && !!r.gio_phat;
-
-                return (
-                  <div key={r.id} className="rounded-md border bg-card p-3 space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-medium text-foreground">{r.tieu_de}</span>
-
-                          {/* Auto Schedule Time Badge */}
-                          {r.gio_phat ? (
-                            <button
-                              type="button"
-                              onClick={() => toggleAutoPlay(r)}
-                              title={
-                                isAutoActive
-                                  ? "Nhấn để tắt tự động phát"
-                                  : "Nhấn để bật tự động phát"
-                              }
-                            >
-                              <Badge
-                                className={`text-[11px] font-mono cursor-pointer transition-all ${
-                                  isAutoActive
-                                    ? "bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/25"
-                                    : "bg-muted text-muted-foreground border-dashed hover:bg-muted/80"
-                                }`}
-                                variant="outline"
-                              >
-                                <Clock className="mr-1 h-3 w-3 inline-block" />
-                                {r.gio_phat} {isAutoActive ? "(Hẹn giờ phát)" : "(Tắt tự động)"}
-                              </Badge>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingItem(r);
-                                setEditOpen(true);
-                              }}
-                            >
-                              <Badge
-                                variant="outline"
-                                className="text-[10px] text-muted-foreground border-dashed cursor-pointer hover:bg-muted/80"
-                              >
-                                + Đặt giờ tự động
-                              </Badge>
-                            </button>
-                          )}
-                        </div>
-
+      {viewMode === "table" ? (
+        /* Table View Mode */
+        <Card className="overflow-hidden border shadow-sm">
+          <Table>
+            <TableHeader className="bg-muted/50">
+              <TableRow>
+                <TableHead className="w-20 text-center font-bold">Tuần</TableHead>
+                <TableHead className="w-[220px] font-bold">Tiêu đề bản tin</TableHead>
+                <TableHead className="w-[150px] font-bold">Giờ tự phát</TableHead>
+                <TableHead className="w-[260px] font-bold">Trình phát Audio</TableHead>
+                <TableHead className="font-bold">Ghi chú</TableHead>
+                <TableHead className="w-[140px] text-right font-bold">Thao tác</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredRows.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                    Chưa có file phát thanh nào phù hợp
+                  </TableCell>
+                </TableRow>
+              ) : (
+                filteredRows.map((r) => {
+                  const isAutoActive = r.kich_hoat_tu_dong !== false && !!r.gio_phat;
+                  return (
+                    <TableRow key={r.id} className="hover:bg-muted/30">
+                      <TableCell className="text-center font-medium text-xs">
+                        <Badge variant="outline">Tuần {r.tuan}</Badge>
+                      </TableCell>
+                      <TableCell className="font-bold text-sm text-foreground">
+                        <div>{r.tieu_de}</div>
                         {r.file_name && (
-                          <p className="text-xs text-muted-foreground font-mono truncate">
-                            {r.file_name}
-                          </p>
+                          <div className="text-[11px] font-normal text-muted-foreground truncate max-w-[200px]">
+                            📎 {r.file_name}
+                          </div>
                         )}
-                        {r.ghi_chu && (
-                          <p className="text-xs text-muted-foreground">{r.ghi_chu}</p>
-                        )}
-                      </div>
-
-                      {/* Action Buttons */}
-                      <div className="flex items-center gap-1 shrink-0">
-                        {/* Play Now Button */}
-                        {isValidAudioUrl(r.file_url) && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-8 px-2 text-xs border-primary/30 text-primary hover:bg-primary/10"
-                            title="Phát thanh ngay lên loa"
-                            onClick={() =>
-                              playTrack({
-                                id: r.id,
-                                tieu_de: r.tieu_de,
-                                file_url: r.file_url,
-                                file_name: r.file_name,
-                                gio_phat: r.gio_phat,
-                                ghi_chu: r.ghi_chu,
-                              })
+                      </TableCell>
+                      <TableCell>
+                        {r.gio_phat ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleAutoPlay(r)}
+                            title={
+                              isAutoActive ? "Nhấn để tắt tự động phát" : "Nhấn để bật tự động phát"
                             }
                           >
-                            <Volume2 className="mr-1 h-3.5 w-3.5" />
-                            Phát ngay
-                          </Button>
+                            <Badge
+                              className={`text-[11px] font-mono cursor-pointer transition-all ${
+                                isAutoActive
+                                  ? "bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/25"
+                                  : "bg-muted text-muted-foreground border-dashed hover:bg-muted/80"
+                              }`}
+                              variant="outline"
+                            >
+                              <Clock className="mr-1 h-3 w-3" />
+                              {r.gio_phat} {isAutoActive ? "(Bật)" : "(Tắt)"}
+                            </Badge>
+                          </button>
+                        ) : (
+                          <span className="text-xs text-muted-foreground italic">—</span>
                         )}
-
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          title="Chỉnh sửa tiêu đề, giờ phát & ghi chú"
-                          onClick={() => {
-                            setEditingItem(r);
-                            setEditOpen(true);
-                          }}
-                        >
-                          <Pencil className="h-4 w-4 text-muted-foreground hover:text-foreground" />
-                        </Button>
-
-                        <label className="cursor-pointer">
-                          <input
-                            type="file"
-                            accept="audio/*"
-                            className="hidden"
-                            onChange={(e) => {
-                              const f = e.target.files?.[0];
-                              if (f) handleUpdateAudio(r.id, f);
-                            }}
-                          />
+                      </TableCell>
+                      <TableCell>
+                        {isValidAudioUrl(r.file_url) ? (
+                          <audio controls src={r.file_url} className="w-full h-8 max-w-[240px]" />
+                        ) : (
+                          <label className="cursor-pointer">
+                            <input
+                              type="file"
+                              accept="audio/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) handleUpdateAudio(r.id, f);
+                              }}
+                            />
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs bg-background border-emerald-600/30 text-emerald-700"
+                            >
+                              <Upload className="mr-1.5 h-3.5 w-3.5" />
+                              Tải file audio
+                            </Button>
+                          </label>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground max-w-[200px] truncate">
+                        {r.ghi_chu || "—"}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <div className="flex items-center justify-end gap-1">
+                          {isValidAudioUrl(r.file_url) && (
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-8 w-8 text-primary hover:bg-primary/10"
+                              title="Phát thanh ngay lên loa"
+                              onClick={() =>
+                                playTrack({
+                                  id: r.id,
+                                  tieu_de: r.tieu_de,
+                                  file_url: r.file_url,
+                                  file_name: r.file_name,
+                                  gio_phat: r.gio_phat,
+                                  ghi_chu: r.ghi_chu,
+                                })
+                              }
+                            >
+                              <Volume2 className="h-4 w-4" />
+                            </Button>
+                          )}
                           <Button
                             size="icon"
                             variant="ghost"
-                            title="Đính kèm / Thay đổi file âm thanh"
-                          >
-                            <Upload className="h-4 w-4 text-emerald-600" />
-                          </Button>
-                        </label>
-
-                        <AlertDialog>
-                          <AlertDialogTrigger asChild>
-                            <Button size="icon" variant="ghost">
-                              <Trash2 className="h-4 w-4 text-destructive" />
-                            </Button>
-                          </AlertDialogTrigger>
-                          <AlertDialogContent>
-                            <AlertDialogHeader>
-                              <AlertDialogTitle>Xoá file phát thanh?</AlertDialogTitle>
-                              <AlertDialogDescription>
-                                File âm thanh sẽ bị xoá khỏi hệ thống.
-                              </AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                              <AlertDialogCancel>Huỷ</AlertDialogCancel>
-                              <AlertDialogAction onClick={() => remove(r.id)}>
-                                Xoá
-                              </AlertDialogAction>
-                            </AlertDialogFooter>
-                          </AlertDialogContent>
-                        </AlertDialog>
-                      </div>
-                    </div>
-
-                    {isValidAudioUrl(r.file_url) ? (
-                      <audio controls src={r.file_url} className="w-full h-8" />
-                    ) : (
-                      <div className="p-2 rounded-md border border-dashed bg-muted/30 flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs text-muted-foreground italic">
-                          Chưa có file âm thanh đính kèm
-                        </span>
-                        <label className="cursor-pointer">
-                          <input
-                            type="file"
-                            accept="audio/*"
-                            className="hidden"
-                            onChange={(e) => {
-                              const f = e.target.files?.[0];
-                              if (f) handleUpdateAudio(r.id, f);
+                            className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                            onClick={() => {
+                              setEditingItem(r);
+                              setEditOpen(true);
                             }}
-                          />
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-7 text-xs bg-background border-emerald-600/30 text-emerald-700"
                           >
-                            <Upload className="mr-1.5 h-3.5 w-3.5" />
-                            Tải file audio từ máy
+                            <Pencil className="h-4 w-4" />
                           </Button>
-                        </label>
+                          <AlertDialog>
+                            <AlertDialogTrigger asChild>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-8 w-8 text-destructive"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </AlertDialogTrigger>
+                            <AlertDialogContent>
+                              <AlertDialogHeader>
+                                <AlertDialogTitle>Xoá file phát thanh?</AlertDialogTitle>
+                                <AlertDialogDescription>
+                                  File âm thanh sẽ bị xoá khỏi hệ thống.
+                                </AlertDialogDescription>
+                              </AlertDialogHeader>
+                              <AlertDialogFooter>
+                                <AlertDialogCancel>Huỷ</AlertDialogCancel>
+                                <AlertDialogAction onClick={() => remove(r.id)}>
+                                  Xoá
+                                </AlertDialogAction>
+                              </AlertDialogFooter>
+                            </AlertDialogContent>
+                          </AlertDialog>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })
+              )}
+            </TableBody>
+          </Table>
+        </Card>
+      ) : (
+        /* Weekly Card Grid Mode */
+        <div className="grid gap-4 md:grid-cols-2">
+          {weeksToDisplay.map((wk) => (
+            <Card key={wk}>
+              <CardHeader>
+                <CardTitle className="text-base">
+                  Tuần {wk}{" "}
+                  <span className="text-sm font-normal text-muted-foreground">
+                    ({grouped[wk]?.length ?? 0} file)
+                  </span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {(grouped[wk] ?? []).length === 0 && (
+                  <p className="text-sm text-muted-foreground">Chưa có file</p>
+                )}
+                {(grouped[wk] ?? []).map((r) => {
+                  const isAutoActive = r.kich_hoat_tu_dong !== false && !!r.gio_phat;
+
+                  return (
+                    <div key={r.id} className="rounded-md border bg-card p-3 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-medium text-foreground">{r.tieu_de}</span>
+
+                            {/* Auto Schedule Time Badge */}
+                            {r.gio_phat ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleAutoPlay(r)}
+                                title={
+                                  isAutoActive
+                                    ? "Nhấn để tắt tự động phát"
+                                    : "Nhấn để bật tự động phát"
+                                }
+                              >
+                                <Badge
+                                  className={`text-[11px] font-mono cursor-pointer transition-all ${
+                                    isAutoActive
+                                      ? "bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/25"
+                                      : "bg-muted text-muted-foreground border-dashed hover:bg-muted/80"
+                                  }`}
+                                  variant="outline"
+                                >
+                                  <Clock className="mr-1 h-3 w-3 inline-block" />
+                                  {r.gio_phat} {isAutoActive ? "(Hẹn giờ phát)" : "(Tắt tự động)"}
+                                </Badge>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingItem(r);
+                                  setEditOpen(true);
+                                }}
+                              >
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] text-muted-foreground border-dashed cursor-pointer hover:bg-muted/80"
+                                >
+                                  + Đặt giờ tự động
+                                </Badge>
+                              </button>
+                            )}
+                          </div>
+
+                          {r.file_name && (
+                            <p className="text-xs text-muted-foreground font-mono truncate">
+                              {r.file_name}
+                            </p>
+                          )}
+                          {r.ghi_chu && (
+                            <p className="text-xs text-muted-foreground">{r.ghi_chu}</p>
+                          )}
+                        </div>
+
+                        {/* Action Buttons */}
+                        <div className="flex items-center gap-1 shrink-0">
+                          {/* Play Now Button */}
+                          {isValidAudioUrl(r.file_url) && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 px-2 text-xs border-primary/30 text-primary hover:bg-primary/10"
+                              title="Phát thanh ngay lên loa"
+                              onClick={() =>
+                                playTrack({
+                                  id: r.id,
+                                  tieu_de: r.tieu_de,
+                                  file_url: r.file_url,
+                                  file_name: r.file_name,
+                                  gio_phat: r.gio_phat,
+                                  ghi_chu: r.ghi_chu,
+                                })
+                              }
+                            >
+                              <Volume2 className="mr-1 h-3.5 w-3.5" />
+                              Phát ngay
+                            </Button>
+                          )}
+
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            title="Chỉnh sửa tiêu đề, giờ phát & ghi chú"
+                            onClick={() => {
+                              setEditingItem(r);
+                              setEditOpen(true);
+                            }}
+                          >
+                            <Pencil className="h-4 w-4 text-muted-foreground hover:text-foreground" />
+                          </Button>
+
+                          <label className="cursor-pointer">
+                            <input
+                              type="file"
+                              accept="audio/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) handleUpdateAudio(r.id, f);
+                              }}
+                            />
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              title="Đính kèm / Thay đổi file âm thanh"
+                            >
+                              <Upload className="h-4 w-4 text-emerald-600" />
+                            </Button>
+                          </label>
+
+                          <AlertDialog>
+                            <AlertDialogTrigger asChild>
+                              <Button size="icon" variant="ghost">
+                                <Trash2 className="h-4 w-4 text-destructive" />
+                              </Button>
+                            </AlertDialogTrigger>
+                            <AlertDialogContent>
+                              <AlertDialogHeader>
+                                <AlertDialogTitle>Xoá file phát thanh?</AlertDialogTitle>
+                                <AlertDialogDescription>
+                                  File âm thanh sẽ bị xoá khỏi hệ thống.
+                                </AlertDialogDescription>
+                              </AlertDialogHeader>
+                              <AlertDialogFooter>
+                                <AlertDialogCancel>Huỷ</AlertDialogCancel>
+                                <AlertDialogAction onClick={() => remove(r.id)}>
+                                  Xoá
+                                </AlertDialogAction>
+                              </AlertDialogFooter>
+                            </AlertDialogContent>
+                          </AlertDialog>
+                        </div>
                       </div>
-                    )}
-                  </div>
-                );
-              })}
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+
+                      {isValidAudioUrl(r.file_url) ? (
+                        <audio controls src={r.file_url} className="w-full h-8" />
+                      ) : (
+                        <div className="p-2 rounded-md border border-dashed bg-muted/30 flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs text-muted-foreground italic">
+                            Chưa có file âm thanh đính kèm
+                          </span>
+                          <label className="cursor-pointer">
+                            <input
+                              type="file"
+                              accept="audio/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) handleUpdateAudio(r.id, f);
+                              }}
+                            />
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-7 text-xs bg-background border-emerald-600/30 text-emerald-700"
+                            >
+                              <Upload className="mr-1.5 h-3.5 w-3.5" />
+                              Tải file audio từ máy
+                            </Button>
+                          </label>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
-
-

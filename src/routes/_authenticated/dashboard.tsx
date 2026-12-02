@@ -46,13 +46,7 @@ import {
   restoreSystemBackup,
 } from "@/lib/backup";
 import { toast } from "sonner";
-import {
-  startOfWeek,
-  endOfWeek,
-  startOfMonth,
-  endOfMonth,
-  format,
-} from "date-fns";
+import { startOfWeek, endOfWeek, startOfMonth, endOfMonth, format } from "date-fns";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
@@ -172,9 +166,7 @@ function Dashboard() {
 
   const filteredHoatDong = useMemo(() => {
     if (!systemData) return [];
-    return systemData.hoatDong.filter((r: any) =>
-      isDateInTimeframe(r.thoi_gian, timeframe, now),
-    );
+    return systemData.hoatDong.filter((r: any) => isDateInTimeframe(r.thoi_gian, timeframe, now));
   }, [systemData, timeframe, now]);
 
   const filteredCapPhatBao = useMemo(() => {
@@ -186,9 +178,7 @@ function Dashboard() {
 
   const filteredPhatThanh = useMemo(() => {
     if (!systemData) return [];
-    return systemData.phatThanh.filter((r: any) =>
-      isDateInTimeframe(r.created_at, timeframe, now),
-    );
+    return systemData.phatThanh.filter((r: any) => isDateInTimeframe(r.created_at, timeframe, now));
   }, [systemData, timeframe, now]);
 
   // Key metrics
@@ -344,7 +334,8 @@ function Dashboard() {
                   Sao lưu & Phục hồi Hệ thống
                 </DialogTitle>
                 <DialogDescription>
-                  Xuất dữ liệu toàn bộ các danh mục quản lý của Phòng Hồ Chí Minh hoặc phục hồi từ bản sao lưu.
+                  Xuất dữ liệu toàn bộ các danh mục quản lý của Phòng Hồ Chí Minh hoặc phục hồi từ
+                  bản sao lưu.
                 </DialogDescription>
               </DialogHeader>
 
@@ -380,7 +371,8 @@ function Dashboard() {
                     2. Sao lưu dạng cấu trúc JSON
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Tải file cấu trúc dữ liệu thô (.json) dùng để phục hồi nguyên trạng lại hệ thống.
+                    Tải file cấu trúc dữ liệu thô (.json) dùng để phục hồi nguyên trạng lại hệ
+                    thống.
                   </p>
                   <Button
                     type="button"
@@ -459,7 +451,10 @@ function Dashboard() {
       {/* Timeframe Notice Banner */}
       <div className="flex items-center justify-between p-3 rounded-lg border bg-card/60 backdrop-blur shadow-sm">
         <div className="flex items-center gap-2">
-          <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20 font-semibold">
+          <Badge
+            variant="outline"
+            className="bg-primary/10 text-primary border-primary/20 font-semibold"
+          >
             {timeframe === "week" ? "Tuần này" : timeframe === "month" ? "Tháng này" : "Tất cả"}
           </Badge>
           <span className="text-sm font-semibold text-foreground">{timeframeLabel}</span>
@@ -525,9 +520,7 @@ function Dashboard() {
             <div className="text-3xl font-extrabold text-purple-900 dark:text-purple-300">
               {isLoading ? "…" : metrics.capPhatBaoCount}
             </div>
-            <p className="text-xs text-muted-foreground mt-2">
-              Lượt cấp phát báo chí cho đơn vị
-            </p>
+            <p className="text-xs text-muted-foreground mt-2">Lượt cấp phát báo chí cho đơn vị</p>
           </CardContent>
         </Card>
 
@@ -543,9 +536,7 @@ function Dashboard() {
             <div className="text-3xl font-extrabold text-amber-900 dark:text-amber-300">
               {isLoading ? "…" : metrics.phatThanhCount}
             </div>
-            <p className="text-xs text-muted-foreground mt-2">
-              File âm thanh phát thanh đã lưu
-            </p>
+            <p className="text-xs text-muted-foreground mt-2">File âm thanh phát thanh đã lưu</p>
           </CardContent>
         </Card>
       </div>
@@ -558,7 +549,10 @@ function Dashboard() {
             <div>
               <CardTitle className="text-base font-bold flex items-center gap-2">
                 <Activity className="h-4 w-4 text-emerald-600" />
-                <span>Hoạt động phòng trong {timeframe === "week" ? "tuần" : timeframe === "month" ? "tháng" : "kỳ"}</span>
+                <span>
+                  Hoạt động phòng trong{" "}
+                  {timeframe === "week" ? "tuần" : timeframe === "month" ? "tháng" : "kỳ"}
+                </span>
               </CardTitle>
               <p className="text-xs text-muted-foreground mt-0.5">
                 Các sự kiện chính trị, sinh hoạt chuyên đề
@@ -588,7 +582,10 @@ function Dashboard() {
                         {h.noi_dung}
                       </span>
                       {h.quan_so && (
-                        <Badge variant="outline" className="text-[11px] bg-blue-500/10 text-blue-700 border-blue-200 shrink-0 font-semibold">
+                        <Badge
+                          variant="outline"
+                          className="text-[11px] bg-blue-500/10 text-blue-700 border-blue-200 shrink-0 font-semibold"
+                        >
                           <Users className="mr-1 h-3 w-3" />
                           {h.quan_so} người
                         </Badge>
@@ -618,7 +615,10 @@ function Dashboard() {
             <div>
               <CardTitle className="text-base font-bold flex items-center gap-2">
                 <ArrowLeftRight className="h-4 w-4 text-blue-600" />
-                <span>Nhật ký mượn trả trong {timeframe === "week" ? "tuần" : timeframe === "month" ? "tháng" : "kỳ"}</span>
+                <span>
+                  Nhật ký mượn trả trong{" "}
+                  {timeframe === "week" ? "tuần" : timeframe === "month" ? "tháng" : "kỳ"}
+                </span>
               </CardTitle>
               <p className="text-xs text-muted-foreground mt-0.5">
                 Cán bộ chiến sĩ mượn đọc sách báo
@@ -658,11 +658,17 @@ function Dashboard() {
 
                     <div className="shrink-0">
                       {m.thoi_gian_tra ? (
-                        <Badge variant="secondary" className="bg-green-500/10 text-green-700 font-semibold">
+                        <Badge
+                          variant="secondary"
+                          className="bg-green-500/10 text-green-700 font-semibold"
+                        >
                           Đã trả
                         </Badge>
                       ) : (
-                        <Badge variant="secondary" className="bg-orange-500/10 text-orange-700 font-semibold">
+                        <Badge
+                          variant="secondary"
+                          className="bg-orange-500/10 text-orange-700 font-semibold"
+                        >
                           Đang mượn
                         </Badge>
                       )}
@@ -775,4 +781,3 @@ function Dashboard() {
     </div>
   );
 }
-

@@ -26,6 +26,8 @@ import {
   LayoutDashboard,
   Maximize2,
   Minimize2,
+  Building2,
+  Video,
 } from "lucide-react";
 
 import logoImg from "../../../assets/images/logo.png";
@@ -41,9 +43,11 @@ const items = [
   { title: "Quản lý vật tư", url: "/vat-tu", icon: Package },
   { title: "Mượn trả sách", url: "/muon-tra", icon: ArrowLeftRight },
   { title: "Hoạt động phòng", url: "/hoat-dong", icon: Activity },
+  { title: "Quản lý đơn vị", url: "/don-vi", icon: Building2 },
   { title: "Tên báo", url: "/bao", icon: Newspaper },
   { title: "Cấp phát báo", url: "/cap-phat-bao", icon: Send },
   { title: "Phát thanh nội bộ", url: "/phat-thanh", icon: Radio },
+  { title: "Thuyết minh bảng ảnh", url: "/thuyet-minh-bang-anh", icon: Video },
 ];
 
 function FullscreenToggle() {
@@ -79,8 +83,14 @@ function FullscreenToggle() {
       className="ml-auto gap-2 text-xs font-medium border-muted-foreground/20 hover:bg-accent"
       title={isFullscreen ? "Thoát toàn màn hình (Esc)" : "Chuyển sang toàn màn hình (F11)"}
     >
-      {isFullscreen ? <Minimize2 className="h-4 w-4 text-primary" /> : <Maximize2 className="h-4 w-4 text-primary" />}
-      <span className="hidden sm:inline">{isFullscreen ? "Thoát toàn màn hình" : "Toàn màn hình"}</span>
+      {isFullscreen ? (
+        <Minimize2 className="h-4 w-4 text-primary" />
+      ) : (
+        <Maximize2 className="h-4 w-4 text-primary" />
+      )}
+      <span className="hidden sm:inline">
+        {isFullscreen ? "Thoát toàn màn hình" : "Toàn màn hình"}
+      </span>
     </Button>
   );
 }
@@ -95,7 +105,11 @@ function AppSidebar() {
       <SidebarHeader className="border-b border-sidebar-border">
         <div className="flex items-center gap-2.5 px-2 py-2">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-background p-1 border shadow-xs">
-            <img src={logoImg} alt="Logo Phòng Hồ Chí Minh" className="h-full w-full object-contain" />
+            <img
+              src={logoImg}
+              alt="Logo Phòng Hồ Chí Minh"
+              className="h-full w-full object-contain"
+            />
           </div>
           {!collapsed && (
             <div className="flex flex-col min-w-0">

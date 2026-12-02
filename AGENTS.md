@@ -13,4 +13,3 @@
 
 > [!IMPORTANT]
 > **Tuyệt đối KHÔNG tự động thực thi các lệnh build (như `npm run build`, `npm run electron:build:all`, v.v.)** trừ khi người dùng yêu cầu trực tiếp.
-

@@ -20,7 +20,15 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
-import { FileUp, Download, Upload, Loader2, CheckCircle2, AlertCircle, FileSpreadsheet } from "lucide-react";
+import {
+  FileUp,
+  Download,
+  Upload,
+  Loader2,
+  CheckCircle2,
+  AlertCircle,
+  FileSpreadsheet,
+} from "lucide-react";
 import { readExcelFile, downloadExcelTemplate, normalizeHeader } from "@/lib/excel";
 
 export interface ColumnDef {
@@ -31,14 +39,26 @@ export interface ColumnDef {
   transform?: (val: any) => any;
 }
 
+export interface DuplicateCheckConfig {
+  key: string;
+  existingValues: string[];
+  label?: string;
+}
+
+export interface ImportResult {
+  importedCount: number;
+  skippedCount?: number;
+}
+
 export interface ExcelImportDialogProps {
   title: string;
   description?: string;
   sampleFileName: string;
   sampleData: Record<string, any>[];
   columns: ColumnDef[];
-  onImport: (rows: Record<string, any>[]) => Promise<void>;
+  onImport: (rows: Record<string, any>[]) => Promise<void | ImportResult>;
   buttonText?: string;
+  duplicateCheck?: DuplicateCheckConfig;
 }
 
 export function ExcelImportDialog({
@@ -49,6 +69,7 @@ export function ExcelImportDialog({
   columns,
   onImport,
   buttonText = "Nhập Excel",
+  duplicateCheck,
 }: ExcelImportDialogProps) {
   const [open, setOpen] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
@@ -87,9 +108,20 @@ export function ExcelImportDialog({
         return;
       }
 
+      const existingDuplicateSet = new Set(
+        (duplicateCheck?.existingValues || [])
+          .map((v) => String(v).trim().toLowerCase())
+          .filter(Boolean),
+      );
+      const seenInFileSet = new Set<string>();
+
       // Map raw columns to target schema
       const mappedRows = rawData.map((rawRow, rowIndex) => {
-        const mappedRow: Record<string, any> = { _rowIndex: rowIndex + 1, _errors: [] };
+        const mappedRow: Record<string, any> = {
+          _rowIndex: rowIndex + 1,
+          _errors: [],
+          _isDuplicate: false,
+        };
 
         columns.forEach((col) => {
           // Find matching key in rawRow
@@ -123,12 +155,29 @@ export function ExcelImportDialog({
             }
           }
 
-          if (col.required && (rawVal === undefined || rawVal === null || String(rawVal).trim() === "")) {
+          if (
+            col.required &&
+            (rawVal === undefined || rawVal === null || String(rawVal).trim() === "")
+          ) {
             mappedRow._errors.push(`Thiếu ${col.label}`);
           }
 
           mappedRow[col.key] = rawVal !== undefined ? rawVal : null;
         });
+
+        if (duplicateCheck) {
+          const dupVal = mappedRow[duplicateCheck.key];
+          const normalizedVal =
+            dupVal !== undefined && dupVal !== null ? String(dupVal).trim().toLowerCase() : "";
+          if (normalizedVal) {
+            if (existingDuplicateSet.has(normalizedVal) || seenInFileSet.has(normalizedVal)) {
+              mappedRow._isDuplicate = true;
+              mappedRow._errors.push(duplicateCheck.label || "Trùng mã");
+            } else {
+              seenInFileSet.add(normalizedVal);
+            }
+          }
+        }
 
         return mappedRow;
       });
@@ -145,21 +194,37 @@ export function ExcelImportDialog({
   };
 
   const validRowsCount = parsedRows.filter((r) => r._errors.length === 0).length;
+  const duplicateRowsCount = parsedRows.filter((r) => r._isDuplicate).length;
 
   const handleConfirmImport = async () => {
     const validRows = parsedRows
       .filter((r) => r._errors.length === 0)
-      .map(({ _rowIndex, _errors, ...rest }) => rest);
+      .map(({ _rowIndex, _errors, _isDuplicate, ...rest }) => rest);
 
     if (validRows.length === 0) {
-      toast.error("Không có dòng dữ liệu hợp lệ nào để nhập");
+      toast.error(
+        duplicateRowsCount > 0
+          ? "Tất cả các dòng đều bị trùng mã hoặc không hợp lệ để nhập"
+          : "Không có dòng dữ liệu hợp lệ nào để nhập",
+      );
       return;
     }
 
     setIsSubmitting(true);
     try {
-      await onImport(validRows);
-      toast.success(`Đã nhập thành công ${validRows.length} dòng dữ liệu`);
+      const result = await onImport(validRows);
+      const importedCount =
+        result && typeof result === "object" ? result.importedCount : validRows.length;
+      const extraSkipped = result && typeof result === "object" ? result.skippedCount || 0 : 0;
+      const totalSkipped = duplicateRowsCount + extraSkipped;
+
+      if (totalSkipped > 0) {
+        toast.success(
+          `Đã nhập thành công ${importedCount} dòng (bỏ qua ${totalSkipped} dòng trùng mã)`,
+        );
+      } else {
+        toast.success(`Đã nhập thành công ${importedCount} dòng dữ liệu`);
+      }
       setOpen(false);
       resetState();
     } catch (err: any) {
@@ -179,7 +244,10 @@ export function ExcelImportDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline" className="shadow-sm border-emerald-600/30 text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/30">
+        <Button
+          variant="outline"
+          className="shadow-sm border-emerald-600/30 text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/30"
+        >
           <FileUp className="mr-2 h-4 w-4 text-emerald-600 dark:text-emerald-400" />
           {buttonText}
         </Button>
@@ -245,6 +313,13 @@ export function ExcelImportDialog({
               <span>
                 Tổng số dòng: <strong>{parsedRows.length}</strong> | Hợp lệ:{" "}
                 <strong className="text-emerald-600">{validRowsCount}</strong>
+                {duplicateRowsCount > 0 && (
+                  <>
+                    {" "}
+                    | Trùng (bỏ qua):{" "}
+                    <strong className="text-amber-600">{duplicateRowsCount}</strong>
+                  </>
+                )}
               </span>
             </div>
           )}
@@ -274,12 +349,22 @@ export function ExcelImportDialog({
                         </TableCell>
                         <TableCell>
                           {hasError ? (
-                            <Badge variant="destructive" className="text-[10px] py-0 px-1.5 gap-1">
+                            <Badge
+                              variant={row._isDuplicate ? "outline" : "destructive"}
+                              className={
+                                row._isDuplicate
+                                  ? "bg-amber-500/10 text-amber-700 border-amber-500/30 text-[10px] py-0 px-1.5 gap-1 whitespace-nowrap"
+                                  : "text-[10px] py-0 px-1.5 gap-1 whitespace-nowrap"
+                              }
+                            >
                               <AlertCircle className="h-3 w-3" />
                               {row._errors[0]}
                             </Badge>
                           ) : (
-                            <Badge variant="outline" className="bg-emerald-500/10 text-emerald-700 border-emerald-500/20 text-[10px] py-0 px-1.5 gap-1">
+                            <Badge
+                              variant="outline"
+                              className="bg-emerald-500/10 text-emerald-700 border-emerald-500/20 text-[10px] py-0 px-1.5 gap-1"
+                            >
                               <CheckCircle2 className="h-3 w-3" />
                               Hợp lệ
                             </Badge>
@@ -309,7 +394,12 @@ export function ExcelImportDialog({
         </div>
 
         <DialogFooter className="gap-2 sm:gap-0">
-          <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={isSubmitting}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setOpen(false)}
+            disabled={isSubmitting}
+          >
             Hủy
           </Button>
           <Button

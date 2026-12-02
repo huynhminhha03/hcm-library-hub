@@ -64,9 +64,12 @@ import {
   ChevronDown,
   ChevronUp,
   CheckCircle2,
+  MapPin,
+  Barcode,
 } from "lucide-react";
 import { exportToExcel, parseExcelDate } from "@/lib/excel";
 import { ExcelImportDialog, ColumnDef } from "@/components/excel-import-dialog";
+import { ViTriSelect } from "@/components/vi-tri-select";
 import { createFileRoute } from "@tanstack/react-router";
 import { format } from "date-fns";
 
@@ -76,6 +79,8 @@ type Book = {
   id: string;
   ngay_vao_so: string;
   stt: number;
+  ma_so_sach: string | null;
+  barcode?: string | null;
   tac_gia: string;
   ten_sach: string;
   xuat_ban_noi: string | null;
@@ -83,6 +88,7 @@ type Book = {
   so_luong_kho: string | null;
   so_luong_trang: number | null;
   tien: number | null;
+  vi_tri: string | null;
   ghi_chu: string | null;
 };
 
@@ -98,7 +104,14 @@ function formatDateVN(dateStr: string | null | undefined): string {
 }
 
 function emptyForm(): Partial<Book> {
-  return { ngay_vao_so: format(new Date(), "yyyy-MM-dd"), tac_gia: "", ten_sach: "" };
+  return {
+    ngay_vao_so: format(new Date(), "yyyy-MM-dd"),
+    ma_so_sach: "",
+    barcode: "",
+    tac_gia: "",
+    ten_sach: "",
+    vi_tri: null,
+  };
 }
 
 function SachPage() {
@@ -111,6 +124,7 @@ function SachPage() {
   // Filter states
   const [search, setSearch] = useState("");
   const [selectedYear, setSelectedYear] = useState<string>("all");
+  const [selectedViTri, setSelectedViTri] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "on_shelf" | "borrowed">("all");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
@@ -124,28 +138,42 @@ function SachPage() {
     },
   });
 
+  // Query locations for filter
+  const { data: viTriList = [] } = useQuery({
+    queryKey: ["vi_tri"],
+    queryFn: async () => {
+      const { data } = await db.from("vi_tri").select("*").order("ten");
+      return (data as { id: string; ten: string }[]) || [];
+    },
+  });
+
   // Query active borrowings to check book status
   const { data: muonTraList = [] } = useQuery({
     queryKey: ["muon_tra_status_check"],
     queryFn: async () => {
-      const { data } = await db.from("muon_tra").select("ten_sach, thoi_gian_tra");
+      const { data } = await db.from("muon_tra").select("ma_so_sach, ten_sach, thoi_gian_tra");
       return data || [];
     },
   });
 
-  const currentlyBorrowedTitles = useMemo(() => {
-    const set = new Set<string>();
+  const currentlyBorrowedMap = useMemo(() => {
+    const codeSet = new Set<string>();
+    const titleSet = new Set<string>();
     muonTraList.forEach((m: any) => {
       if (!m.thoi_gian_tra || String(m.thoi_gian_tra).trim() === "") {
-        if (m.ten_sach) set.add(m.ten_sach.trim().toLowerCase());
+        if (m.ma_so_sach) codeSet.add(m.ma_so_sach.trim().toLowerCase());
+        if (m.ten_sach) titleSet.add(m.ten_sach.trim().toLowerCase());
       }
     });
-    return set;
+    return { codeSet, titleSet };
   }, [muonTraList]);
 
-  const isBookBorrowed = (tenSach: string): boolean => {
-    if (!tenSach) return false;
-    return currentlyBorrowedTitles.has(tenSach.trim().toLowerCase());
+  const isBookBorrowed = (b: Book): boolean => {
+    if (b.ma_so_sach && currentlyBorrowedMap.codeSet.has(b.ma_so_sach.trim().toLowerCase()))
+      return true;
+    if (!b.ma_so_sach && b.ten_sach && currentlyBorrowedMap.titleSet.has(b.ten_sach.trim().toLowerCase()))
+      return true;
+    return false;
   };
 
   // Unique publish years for filter
@@ -163,25 +191,44 @@ function SachPage() {
       const q = search.trim().toLowerCase();
       if (q) {
         const matchTitle = b.ten_sach.toLowerCase().includes(q);
+        const matchCode = (b.ma_so_sach || "").toLowerCase().includes(q);
+        const matchBarcode = (b.barcode || "").toLowerCase().includes(q);
         const matchAuthor = (b.tac_gia || "").toLowerCase().includes(q);
         const matchPublisher = (b.xuat_ban_noi || "").toLowerCase().includes(q);
         const matchNotes = (b.ghi_chu || "").toLowerCase().includes(q);
+        const matchViTri = (b.vi_tri || "").toLowerCase().includes(q);
         const matchStt = String(b.stt).includes(q);
-        if (!matchTitle && !matchAuthor && !matchPublisher && !matchNotes && !matchStt)
+        if (
+          !matchTitle &&
+          !matchCode &&
+          !matchBarcode &&
+          !matchAuthor &&
+          !matchPublisher &&
+          !matchNotes &&
+          !matchViTri &&
+          !matchStt
+        )
           return false;
       }
       if (selectedYear !== "all") {
         if (String(b.xuat_ban_nam) !== selectedYear) return false;
       }
-      if (statusFilter === "on_shelf" && isBookBorrowed(b.ten_sach)) return false;
-      if (statusFilter === "borrowed" && !isBookBorrowed(b.ten_sach)) return false;
+      if (selectedViTri !== "all") {
+        if (selectedViTri === "unassigned") {
+          if (b.vi_tri) return false;
+        } else if (b.vi_tri !== selectedViTri) {
+          return false;
+        }
+      }
+      if (statusFilter === "on_shelf" && isBookBorrowed(b)) return false;
+      if (statusFilter === "borrowed" && !isBookBorrowed(b)) return false;
 
       if (startDate && b.ngay_vao_so < startDate) return false;
       if (endDate && b.ngay_vao_so > endDate) return false;
 
       return true;
     });
-  }, [books, search, selectedYear, statusFilter, startDate, endDate, currentlyBorrowedTitles]);
+  }, [books, search, selectedYear, selectedViTri, statusFilter, startDate, endDate, currentlyBorrowedMap]);
 
   // Summary Metrics
   const metrics = useMemo(() => {
@@ -189,14 +236,15 @@ function SachPage() {
     const totalVal = books.reduce((acc, b) => acc + (b.tien || 0), 0);
     const totalPages = books.reduce((acc, b) => acc + (b.so_luong_trang || 0), 0);
     const publishers = new Set(books.map((b) => b.xuat_ban_noi).filter(Boolean)).size;
-    const borrowedCount = books.filter((b) => isBookBorrowed(b.ten_sach)).length;
+    const borrowedCount = books.filter((b) => isBookBorrowed(b)).length;
     const onShelfCount = totalCount - borrowedCount;
     return { totalCount, totalVal, totalPages, publishers, borrowedCount, onShelfCount };
-  }, [books, currentlyBorrowedTitles]);
+  }, [books, currentlyBorrowedMap]);
 
   const hasFilter =
     search !== "" ||
     selectedYear !== "all" ||
+    selectedViTri !== "all" ||
     statusFilter !== "all" ||
     startDate !== "" ||
     endDate !== "";
@@ -204,23 +252,50 @@ function SachPage() {
   function resetFilters() {
     setSearch("");
     setSelectedYear("all");
+    setSelectedViTri("all");
     setStatusFilter("all");
     setStartDate("");
     setEndDate("");
   }
 
   async function save() {
-    if (!editing?.ten_sach) return toast.error("Vui lòng nhập tên sách");
-    const payload = { ...editing, tac_gia: editing.tac_gia || "" };
-    if (editing.id) {
+    const ma_so_sach = editing?.ma_so_sach?.trim() || "";
+    const ten_sach = editing?.ten_sach?.trim() || "";
+    const tac_gia = editing?.tac_gia?.trim() || "";
+    const barcode = editing?.barcode?.trim() || null;
+
+    if (!ma_so_sach) return toast.error("Vui lòng nhập mã số sách");
+    if (!ten_sach) return toast.error("Vui lòng nhập tên sách");
+    if (!tac_gia) return toast.error("Vui lòng nhập tác giả");
+
+    const isDuplicateCode = books.some(
+      (b) =>
+        b.id !== editing?.id &&
+        (b.ma_so_sach || "").trim().toLowerCase() === ma_so_sach.toLowerCase(),
+    );
+    if (isDuplicateCode) {
+      return toast.error(`Mã số sách "${ma_so_sach}" đã tồn tại trong sổ`);
+    }
+
+    const stt = editing?.stt || (books.reduce((m, b) => Math.max(m, b.stt), 0) || 0) + 1;
+
+    const payload = {
+      ...editing,
+      stt,
+      ma_so_sach,
+      barcode,
+      ten_sach,
+      tac_gia,
+    };
+
+    if (editing?.id) {
       const { error } = await db.from("books").update(payload).eq("id", editing.id);
       if (error) return toast.error(error.message);
-      toast.success("Đã cập nhật sách");
+      toast.success(`Đã cập nhật sách (Mã: ${ma_so_sach})`);
     } else {
-      const stt = (books.reduce((m, b) => Math.max(m, b.stt), 0) || 0) + 1;
-      const { error } = await db.from("books").insert({ ...payload, stt });
+      const { error } = await db.from("books").insert(payload);
       if (error) return toast.error(error.message);
-      toast.success("Đã thêm sách mới");
+      toast.success(`Đã thêm sách mới (Mã: ${ma_so_sach})`);
     }
     setOpen(false);
     setEditing(null);
@@ -235,13 +310,29 @@ function SachPage() {
   }
 
   function doExport() {
+    const seenCodes = new Set<string>();
+    let skippedDuplicates = 0;
+    const uniqueExportBooks = filteredBooks.filter((b) => {
+      const code = (b.ma_so_sach || "").trim().toLowerCase();
+      if (!code) return true;
+      if (seenCodes.has(code)) {
+        skippedDuplicates++;
+        return false;
+      }
+      seenCodes.add(code);
+      return true;
+    });
+
     exportToExcel(
-      filteredBooks.map((b) => ({
+      uniqueExportBooks.map((b) => ({
         "Ngày vào sổ": formatDateVN(b.ngay_vao_so),
         STT: b.stt,
+        "Mã số sách": b.ma_so_sach || "",
+        "Mã barcode": b.barcode || "",
         "Tác giả": b.tac_gia,
         "Tên sách": b.ten_sach,
-        "Trạng thái": isBookBorrowed(b.ten_sach) ? "Đã mượn" : "Hiện có",
+        "Vị trí lưu trữ": b.vi_tri || "Chưa xếp",
+        "Trạng thái": isBookBorrowed(b) ? "Đã mượn" : "Hiện có",
         "Nơi xuất bản": b.xuat_ban_noi,
         "Năm xuất bản": b.xuat_ban_nam,
         Khổ: b.so_luong_kho,
@@ -251,28 +342,38 @@ function SachPage() {
       })),
       "so-dang-ky-sach",
     );
+
+    if (skippedDuplicates > 0) {
+      toast.info(`Đã bỏ qua ${skippedDuplicates} sách trùng mã số sách khi xuất Excel`);
+    }
   }
 
   const sampleBookData = [
     {
-      "STT": 1,
+      STT: 1,
+      "Mã số sách": "MS-001",
+      "Mã barcode": "8934974178901",
       "Tên sách": "Nhật ký trong tù",
       "Tác giả": "Hồ Chí Minh",
+      "Vị trí": "Tủ 1 - Tầng 1",
       "Nơi xuất bản": "NXB Chính trị Quốc gia Sự thật",
       "Năm xuất bản": 2020,
-      "Khổ": "14.5 x 20.5 cm",
+      Khổ: "14.5 x 20.5 cm",
       "Số trang": 250,
       "Tiền (VNĐ)": 150000,
       "Ngày vào sổ": format(new Date(), "yyyy-MM-dd"),
       "Ghi chú": "Sách lưu trữ quý",
     },
     {
-      "STT": 2,
+      STT: 2,
+      "Mã số sách": "MS-002",
+      "Mã barcode": "",
       "Tên sách": "Đường Kách Mệnh",
       "Tác giả": "Hồ Chí Minh",
+      "Vị trí": "Kệ Bác Hồ",
       "Nơi xuất bản": "NXB Trẻ",
       "Năm xuất bản": 2021,
-      "Khổ": "13 x 19 cm",
+      Khổ: "13 x 19 cm",
       "Số trang": 180,
       "Tiền (VNĐ)": 120000,
       "Ngày vào sổ": format(new Date(), "yyyy-MM-dd"),
@@ -282,23 +383,88 @@ function SachPage() {
 
   const bookImportColumns: ColumnDef[] = [
     { key: "stt", label: "STT", aliases: ["Số thứ tự"], transform: (v) => (v ? Number(v) : null) },
+    {
+      key: "ma_so_sach",
+      label: "Mã số sách",
+      aliases: ["Mã sách", "Mã số", "Mã ĐK"],
+      required: true,
+      transform: (v) => {
+        const s = v !== undefined && v !== null ? String(v).trim() : "";
+        return s === "—" ? "" : s;
+      },
+    },
+    {
+      key: "barcode",
+      label: "Mã barcode",
+      aliases: ["Barcode", "Mã vạch", "Ma barcode"],
+      transform: (v) => {
+        const s = v !== undefined && v !== null ? String(v).trim() : "";
+        return !s || s === "—" ? null : s;
+      },
+    },
     { key: "ten_sach", label: "Tên sách", aliases: ["Sách", "Tên tác phẩm"], required: true },
-    { key: "tac_gia", label: "Tác giả", aliases: ["Tác giả"] },
+    { key: "tac_gia", label: "Tác giả", aliases: ["Tác giả"], required: true },
+    { key: "vi_tri", label: "Vị trí", aliases: ["Vị trí lưu trữ", "Kệ", "Tủ"] },
     { key: "xuat_ban_noi", label: "Nơi xuất bản", aliases: ["Nơi XB"] },
-    { key: "xuat_ban_nam", label: "Năm xuất bản", aliases: ["Năm XB"], transform: (v) => (v ? Number(v) : null) },
+    {
+      key: "xuat_ban_nam",
+      label: "Năm xuất bản",
+      aliases: ["Năm XB"],
+      transform: (v) => (v ? Number(v) : null),
+    },
     { key: "so_luong_kho", label: "Khổ", aliases: ["Khổ sách"] },
-    { key: "so_luong_trang", label: "Số trang", aliases: ["Trang"], transform: (v) => (v ? Number(v) : null) },
-    { key: "tien", label: "Tiền (VNĐ)", aliases: ["Giá tiền", "Tiền"], transform: (v) => (v ? Number(v) : null) },
-    { key: "ngay_vao_so", label: "Ngày vào sổ", aliases: ["Ngày nhập"], transform: (v) => parseExcelDate(v) || format(new Date(), "yyyy-MM-dd") },
+    {
+      key: "so_luong_trang",
+      label: "Số trang",
+      aliases: ["Trang"],
+      transform: (v) => (v ? Number(v) : null),
+    },
+    {
+      key: "tien",
+      label: "Tiền (VNĐ)",
+      aliases: ["Giá tiền", "Tiền"],
+      transform: (v) => (v ? Number(v) : null),
+    },
+    {
+      key: "ngay_vao_so",
+      label: "Ngày vào sổ",
+      aliases: ["Ngày nhập"],
+      transform: (v) => parseExcelDate(v) || format(new Date(), "yyyy-MM-dd"),
+    },
     { key: "ghi_chu", label: "Ghi chú", aliases: ["Ghi chú"] },
   ];
 
-  async function handleImportBooks(rows: Record<string, any>[]) {
+  async function handleImportBooks(rows: Record<string, unknown>[]) {
+    const existingCodes = new Set(
+      books.map((b) => (b.ma_so_sach || "").trim().toLowerCase()).filter(Boolean),
+    );
+    const seenCodes = new Set<string>();
+    const uniqueRows: Record<string, unknown>[] = [];
+    let skippedCount = 0;
+
+    for (const r of rows) {
+      const code = String(r.ma_so_sach || "").trim();
+      const normCode = code.toLowerCase();
+      if (!normCode || existingCodes.has(normCode) || seenCodes.has(normCode)) {
+        skippedCount++;
+        continue;
+      }
+      seenCodes.add(normCode);
+      uniqueRows.push(r);
+    }
+
+    if (uniqueRows.length === 0) {
+      return { importedCount: 0, skippedCount };
+    }
+
     const currentMaxStt = books.reduce((max, b) => Math.max(max, b.stt || 0), 0);
-    const toInsert = rows.map((r, idx) => ({
+    const toInsert = uniqueRows.map((r, idx) => ({
       stt: r.stt ? Number(r.stt) : currentMaxStt + idx + 1,
+      ma_so_sach: String(r.ma_so_sach || "").trim(),
+      barcode: r.barcode ? String(r.barcode).trim() : null,
       ten_sach: String(r.ten_sach || "").trim(),
       tac_gia: String(r.tac_gia || "").trim(),
+      vi_tri: r.vi_tri ? String(r.vi_tri).trim() : null,
       xuat_ban_noi: r.xuat_ban_noi ? String(r.xuat_ban_noi).trim() : null,
       xuat_ban_nam: r.xuat_ban_nam ? Number(r.xuat_ban_nam) : null,
       so_luong_kho: r.so_luong_kho ? String(r.so_luong_kho).trim() : null,
@@ -311,6 +477,7 @@ function SachPage() {
     const { error } = await db.from("books").insert(toInsert);
     if (error) throw error;
     qc.invalidateQueries({ queryKey: ["books"] });
+    return { importedCount: toInsert.length, skippedCount };
   }
 
   return (
@@ -338,6 +505,11 @@ function SachPage() {
             sampleData={sampleBookData}
             columns={bookImportColumns}
             onImport={handleImportBooks}
+            duplicateCheck={{
+              key: "ma_so_sach",
+              existingValues: books.map((b) => b.ma_so_sach || "").filter(Boolean),
+              label: "Trùng mã số sách",
+            }}
           />
           <Button variant="outline" onClick={doExport} className="shadow-sm">
             <FileDown className="mr-2 h-4 w-4 text-emerald-600" />
@@ -356,7 +528,7 @@ function SachPage() {
                 Thêm sách mới
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-2xl">
+            <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2 text-xl">
                   <BookOpen className="h-5 w-5 text-primary" />
@@ -365,7 +537,36 @@ function SachPage() {
               </DialogHeader>
               <div className="grid grid-cols-2 gap-3 py-2">
                 <div className="space-y-1.5">
-                  <Label>Ngày vào sổ *</Label>
+                  <Label>
+                    Mã số sách <span className="text-destructive">*</span>
+                  </Label>
+                  <Input
+                    placeholder="vd: MS-001, SHCM-01..."
+                    value={editing?.ma_so_sach ?? ""}
+                    onChange={(e) => setEditing({ ...editing, ma_so_sach: e.target.value })}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Mã số đăng ký / mã quản lý sách (bắt buộc, không trùng).
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="flex items-center gap-1.5">
+                    <Barcode className="h-3.5 w-3.5 text-muted-foreground" />
+                    Mã barcode
+                  </Label>
+                  <Input
+                    placeholder="Quét hoặc nhập mã vạch (tùy chọn)..."
+                    value={editing?.barcode ?? ""}
+                    onChange={(e) => setEditing({ ...editing, barcode: e.target.value })}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Trường không bắt buộc (dùng cho máy quét mã vạch).
+                  </p>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>
+                    Ngày vào sổ <span className="text-destructive">*</span>
+                  </Label>
                   <Input
                     type="date"
                     value={editing?.ngay_vao_so ?? ""}
@@ -373,25 +574,31 @@ function SachPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Tác giả</Label>
+                  <Label>
+                    Tác giả <span className="text-destructive">*</span>
+                  </Label>
                   <Input
                     placeholder="Tên tác giả / Ký hiệu"
                     value={editing?.tac_gia ?? ""}
                     onChange={(e) => setEditing({ ...editing, tac_gia: e.target.value })}
                   />
                   <p className="text-[11px] text-muted-foreground">
-                    Tác phẩm Mác, Ăng-ghen, Lê-nin ghi <strong>3K1, 3K2</strong>. Văn học ghi <strong>V</strong>.
+                    Tác phẩm Mác, Ăng-ghen, Lê-nin ghi <strong>3K1, 3K2</strong>. Văn học ghi{" "}
+                    <strong>V</strong>.
                   </p>
                 </div>
                 <div className="col-span-2 space-y-1.5">
-                  <Label>Tên sách *</Label>
+                  <Label>
+                    Tên sách <span className="text-destructive">*</span>
+                  </Label>
                   <Input
                     placeholder="Nhập tên đầu sách"
                     value={editing?.ten_sach ?? ""}
                     onChange={(e) => setEditing({ ...editing, ten_sach: e.target.value })}
                   />
                   <p className="text-[11px] text-muted-foreground">
-                    Viết đúng tên trang tên sách. Bản sau dùng dấu <strong>"</strong>. Tạp chí ghi cả năm và số.
+                    Viết đúng tên trang tên sách. Bản sau dùng dấu <strong>"</strong>. Tạp chí ghi
+                    cả năm và số.
                   </p>
                 </div>
                 <div className="space-y-1.5">
@@ -415,7 +622,9 @@ function SachPage() {
                       })
                     }
                   />
-                  <p className="text-[11px] text-muted-foreground">Ghi đầy đủ cả 4 chữ số (ví dụ: 2024).</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Ghi đầy đủ cả 4 chữ số (ví dụ: 2024).
+                  </p>
                 </div>
                 <div className="space-y-1.5">
                   <Label>Khổ sách</Label>
@@ -424,7 +633,9 @@ function SachPage() {
                     value={editing?.so_luong_kho ?? ""}
                     onChange={(e) => setEditing({ ...editing, so_luong_kho: e.target.value })}
                   />
-                  <p className="text-[11px] text-muted-foreground">Ghi chiều đứng trước, chiều ngang sau cách bởi dấu x.</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Ghi chiều đứng trước, chiều ngang sau cách bởi dấu x.
+                  </p>
                 </div>
                 <div className="space-y-1.5">
                   <Label>Số trang</Label>
@@ -439,7 +650,9 @@ function SachPage() {
                       })
                     }
                   />
-                  <p className="text-[11px] text-muted-foreground">Tổng số trang phần chính văn + phần phụ bản.</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Tổng số trang phần chính văn + phần phụ bản.
+                  </p>
                 </div>
                 <div className="space-y-1.5">
                   <Label>Tiền sách (VNĐ)</Label>
@@ -454,13 +667,28 @@ function SachPage() {
                       })
                     }
                   />
-                  <p className="text-[11px] text-muted-foreground">Ghi giá chứng từ. Sách không giá/ấn phẩm quý ghi giá trong [ ].</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Ghi giá chứng từ. Sách không giá/ấn phẩm quý ghi giá trong [ ].
+                  </p>
+                </div>
+                <div className="col-span-2 space-y-1.5">
+                  <Label className="flex items-center gap-1.5 font-medium">
+                    <MapPin className="h-4 w-4 text-primary" />
+                    Vị trí lưu trữ (Kệ/Tủ)
+                  </Label>
+                  <ViTriSelect
+                    value={editing?.vi_tri ?? ""}
+                    onChange={(val) => setEditing({ ...editing, vi_tri: val })}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Có thể chọn hoặc Thêm / Sửa / Xoá các vị trí trực tiếp trong menu dropdown này.
+                  </p>
                 </div>
                 <div className="col-span-2 space-y-1.5">
                   <Label>Ghi chú</Label>
                   <Textarea
                     rows={2}
-                    placeholder="Tình trạng, vị trí lưu trữ..."
+                    placeholder="Tình trạng, lưu ý đặc biệt..."
                     value={editing?.ghi_chu ?? ""}
                     onChange={(e) => setEditing({ ...editing, ghi_chu: e.target.value })}
                   />
@@ -479,7 +707,10 @@ function SachPage() {
 
       {/* Guidance & Rules Banner */}
       <Card className="border-amber-500/30 bg-amber-500/5 dark:bg-amber-950/20 shadow-xs">
-        <CardHeader className="pb-3 cursor-pointer select-none" onClick={() => setShowNotes(!showNotes)}>
+        <CardHeader
+          className="pb-3 cursor-pointer select-none"
+          onClick={() => setShowNotes(!showNotes)}
+        >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <div className="flex h-7 w-7 items-center justify-center rounded-md bg-amber-500/20 text-amber-700 dark:text-amber-400">
@@ -489,7 +720,11 @@ function SachPage() {
                 Hướng dẫn & Quy định nghiệp vụ ghi Sổ Đăng ký Sách
               </CardTitle>
             </div>
-            <Button variant="ghost" size="sm" className="h-7 w-7 p-0 text-amber-700 dark:text-amber-400">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 w-7 p-0 text-amber-700 dark:text-amber-400"
+            >
               {showNotes ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
             </Button>
           </div>
@@ -503,7 +738,12 @@ function SachPage() {
                   1. Tên sách & Tạp chí
                 </div>
                 <p className="text-muted-foreground">
-                  Viết đúng tên ở trang tên sách (tên dài lược bớt). Sách nhiều bản: bản sau dùng dấu <code className="bg-muted px-1 py-0.5 rounded text-foreground font-mono font-bold">"</code>. Tạp chí phải ghi cả <strong>năm và số</strong>.
+                  Viết đúng tên ở trang tên sách (tên dài lược bớt). Sách nhiều bản: bản sau dùng
+                  dấu{" "}
+                  <code className="bg-muted px-1 py-0.5 rounded text-foreground font-mono font-bold">
+                    "
+                  </code>
+                  . Tạp chí phải ghi cả <strong>năm và số</strong>.
                 </p>
               </div>
 
@@ -513,7 +753,19 @@ function SachPage() {
                   2. Tác giả & Ký hiệu
                 </div>
                 <p className="text-muted-foreground">
-                  Tác phẩm Mác, Ăng-ghen, Lê-nin ghi ký hiệu <code className="bg-muted px-1 py-0.5 rounded text-foreground font-mono font-bold">3K1</code>, <code className="bg-muted px-1 py-0.5 rounded text-foreground font-mono font-bold">3K2</code>. Tác phẩm văn học ghi chữ <code className="bg-muted px-1 py-0.5 rounded text-foreground font-mono font-bold">V</code>.
+                  Tác phẩm Mác, Ăng-ghen, Lê-nin ghi ký hiệu{" "}
+                  <code className="bg-muted px-1 py-0.5 rounded text-foreground font-mono font-bold">
+                    3K1
+                  </code>
+                  ,{" "}
+                  <code className="bg-muted px-1 py-0.5 rounded text-foreground font-mono font-bold">
+                    3K2
+                  </code>
+                  . Tác phẩm văn học ghi chữ{" "}
+                  <code className="bg-muted px-1 py-0.5 rounded text-foreground font-mono font-bold">
+                    V
+                  </code>
+                  .
                 </p>
               </div>
 
@@ -523,7 +775,12 @@ function SachPage() {
                   3. Năm XB, Khổ & Trang
                 </div>
                 <p className="text-muted-foreground">
-                  Năm XB ghi đủ <strong>4 số</strong> (vd: 2024). Khổ ghi <strong>chiều đứng trước, chiều ngang sau</strong> cách bằng dấu <code className="bg-muted px-1 py-0.5 rounded text-foreground font-mono font-bold">x</code> (vd: 14.5x20.5 cm). Số trang ghi tổng trang chính văn + phụ bản.
+                  Năm XB ghi đủ <strong>4 số</strong> (vd: 2024). Khổ ghi{" "}
+                  <strong>chiều đứng trước, chiều ngang sau</strong> cách bằng dấu{" "}
+                  <code className="bg-muted px-1 py-0.5 rounded text-foreground font-mono font-bold">
+                    x
+                  </code>{" "}
+                  (vd: 14.5x20.5 cm). Số trang ghi tổng trang chính văn + phụ bản.
                 </p>
               </div>
 
@@ -533,7 +790,12 @@ function SachPage() {
                   4. Quy định Giá tiền
                 </div>
                 <p className="text-muted-foreground">
-                  Ghi giá chứng từ. Sách không giá: tính giá 1 trang in theo thời giá. Ấn phẩm quý ghi giá ước tính trong hai dấu móc vuông <code className="bg-muted px-1 py-0.5 rounded text-foreground font-mono font-bold">[ ]</code> (hỏi giá thư viện tỉnh, cửa hàng cũ).
+                  Ghi giá chứng từ. Sách không giá: tính giá 1 trang in theo thời giá. Ấn phẩm quý
+                  ghi giá ước tính trong hai dấu móc vuông{" "}
+                  <code className="bg-muted px-1 py-0.5 rounded text-foreground font-mono font-bold">
+                    [ ]
+                  </code>{" "}
+                  (hỏi giá thư viện tỉnh, cửa hàng cũ).
                 </p>
               </div>
             </div>
@@ -605,7 +867,7 @@ function SachPage() {
             <div className="relative flex-1 min-w-[220px]">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
-                placeholder="Tìm theo tên sách, tác giả, nơi xuất bản, ghi chú..."
+                placeholder="Tìm theo mã số, barcode, tên sách, tác giả, nơi xuất bản, vị trí..."
                 className="pl-9 pr-8 bg-background"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
@@ -629,6 +891,23 @@ function SachPage() {
                   <SelectItem value="all">Tất cả trạng thái</SelectItem>
                   <SelectItem value="on_shelf">🟢 Hiện có</SelectItem>
                   <SelectItem value="borrowed">🟠 Đã mượn</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="w-[160px]">
+              <Select value={selectedViTri} onValueChange={setSelectedViTri}>
+                <SelectTrigger className="bg-background">
+                  <SelectValue placeholder="Vị trí lưu trữ" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Tất cả vị trí</SelectItem>
+                  <SelectItem value="unassigned">📍 Chưa xếp vị trí</SelectItem>
+                  {viTriList.map((vt) => (
+                    <SelectItem key={vt.id} value={vt.ten}>
+                      📍 {vt.ten}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -718,8 +997,11 @@ function SachPage() {
               <TableHeader className="bg-muted/50">
                 <TableRow>
                   <TableHead className="w-16 text-center font-bold">STT</TableHead>
+                  <TableHead className="w-28 font-bold">Mã số sách</TableHead>
+                  <TableHead className="w-32 font-bold">Mã barcode</TableHead>
                   <TableHead className="w-32 font-bold">Ngày vào sổ</TableHead>
                   <TableHead className="min-w-[240px] font-bold">Tác giả & Tên sách</TableHead>
+                  <TableHead className="w-36 font-bold">Vị trí lưu trữ</TableHead>
                   <TableHead className="w-32 font-bold">Trạng thái</TableHead>
                   <TableHead className="font-bold">Xuất bản</TableHead>
                   <TableHead className="font-bold">Thông số</TableHead>
@@ -731,7 +1013,7 @@ function SachPage() {
               <TableBody>
                 {filteredBooks.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={9} className="py-12 text-center text-muted-foreground">
+                    <TableCell colSpan={12} className="py-12 text-center text-muted-foreground">
                       {hasFilter
                         ? "Không tìm thấy sách phù hợp với bộ lọc"
                         : "Chưa có sách nào trong danh mục"}
@@ -742,6 +1024,31 @@ function SachPage() {
                   <TableRow key={b.id} className="hover:bg-muted/40 transition-colors">
                     <TableCell className="text-center font-bold text-muted-foreground">
                       {b.stt}
+                    </TableCell>
+                    <TableCell>
+                      {b.ma_so_sach ? (
+                        <Badge
+                          variant="secondary"
+                          className="font-mono text-xs font-semibold bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border"
+                        >
+                          {b.ma_so_sach}
+                        </Badge>
+                      ) : (
+                        <span className="text-xs text-muted-foreground italic">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {b.barcode ? (
+                        <Badge
+                          variant="outline"
+                          className="font-mono text-[11px] font-medium gap-1 bg-muted/40"
+                        >
+                          <Barcode className="h-3 w-3 shrink-0 text-muted-foreground" />
+                          {b.barcode}
+                        </Badge>
+                      ) : (
+                        <span className="text-xs text-muted-foreground italic">—</span>
+                      )}
                     </TableCell>
                     <TableCell className="font-medium text-foreground text-sm">
                       <div className="flex items-center gap-1.5">
@@ -759,7 +1066,20 @@ function SachPage() {
                       </div>
                     </TableCell>
                     <TableCell>
-                      {isBookBorrowed(b.ten_sach) ? (
+                      {b.vi_tri ? (
+                        <Badge
+                          variant="outline"
+                          className="bg-primary/10 text-primary border-primary/20 text-[11px] font-semibold gap-1 py-0.5 whitespace-nowrap"
+                        >
+                          <MapPin className="h-3 w-3 shrink-0" />
+                          <span className="truncate max-w-[120px]">{b.vi_tri}</span>
+                        </Badge>
+                      ) : (
+                        <span className="text-xs text-muted-foreground italic">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {isBookBorrowed(b) ? (
                         <Badge
                           variant="outline"
                           className="bg-orange-500/10 text-orange-700 dark:text-orange-400 border-orange-500/30 text-[11px] font-semibold gap-1.5 py-0.5 whitespace-nowrap"
@@ -883,7 +1203,21 @@ function SachPage() {
                     >
                       STT {b.stt}
                     </Badge>
-                    {isBookBorrowed(b.ten_sach) ? (
+                    {b.ma_so_sach && (
+                      <Badge variant="outline" className="font-mono text-[11px] font-semibold">
+                        {b.ma_so_sach}
+                      </Badge>
+                    )}
+                    {b.barcode && (
+                      <Badge
+                        variant="outline"
+                        className="font-mono text-[11px] gap-1 text-muted-foreground"
+                      >
+                        <Barcode className="h-3 w-3 shrink-0" />
+                        {b.barcode}
+                      </Badge>
+                    )}
+                    {isBookBorrowed(b) ? (
                       <Badge
                         variant="outline"
                         className="bg-orange-500/10 text-orange-700 dark:text-orange-400 border-orange-500/30 text-[11px] font-semibold gap-1 py-0.5"
@@ -898,6 +1232,15 @@ function SachPage() {
                       >
                         <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                         Hiện có
+                      </Badge>
+                    )}
+                    {b.vi_tri && (
+                      <Badge
+                        variant="outline"
+                        className="bg-primary/10 text-primary border-primary/20 text-[11px] font-semibold gap-1 py-0.5"
+                      >
+                        <MapPin className="h-3 w-3 shrink-0" />
+                        <span className="truncate max-w-[110px]">{b.vi_tri}</span>
                       </Badge>
                     )}
                   </div>

@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { db } from "@/lib/db";
+import { db, type DonVi, INITIAL_DON_VI_DATA } from "@/lib/db";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -56,11 +56,14 @@ import {
   Newspaper,
   Send,
   Building2,
+  FileSpreadsheet,
 } from "lucide-react";
 import { exportToExcel, parseExcelDate } from "@/lib/excel";
 import { ExcelImportDialog, ColumnDef } from "@/components/excel-import-dialog";
+import { UnitTreeSelect } from "@/components/unit-tree-select";
+import { ExcelCapPhatDialog } from "@/components/excel-cap-phat-dialog";
 import { createFileRoute } from "@tanstack/react-router";
-import { format } from "date-fns";
+import { format, startOfWeek, endOfWeek, isWithinInterval, parseISO } from "date-fns";
 
 export const Route = createFileRoute("/_authenticated/cap-phat-bao")({ component: CapPhatBaoPage });
 
@@ -96,12 +99,14 @@ function formatMonthVN(monthStr: string): string {
 function CapPhatBaoPage() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [openExcelDialog, setOpenExcelDialog] = useState(false);
   const [editing, setEditing] = useState<Partial<CPB> | null>(null);
   const [viewMode, setViewMode] = useState<"table" | "grid">("table");
 
   // Filter states
   const [search, setSearch] = useState("");
   const [selectedBao, setSelectedBao] = useState<string>("all");
+  const [timeFilter, setTimeFilter] = useState<"all" | "day" | "week" | "month">("all");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
 
@@ -125,7 +130,27 @@ function CapPhatBaoPage() {
     },
   });
 
+  const { data: units = [] } = useQuery({
+    queryKey: ["don_vi"],
+    queryFn: async () => {
+      const { data } = await db.from("don_vi").select("*");
+      const list = (data as DonVi[]) || [];
+      if (list.length === 0) {
+        await db.from("don_vi").insert(INITIAL_DON_VI_DATA);
+        const refetched = await db.from("don_vi").select("*");
+        return (refetched.data as DonVi[]) || INITIAL_DON_VI_DATA;
+      }
+      return list;
+    },
+  });
+
   const filteredRows = useMemo(() => {
+    const todayStr = format(new Date(), "yyyy-MM-dd");
+    const todayMonthStr = format(new Date(), "yyyy-MM");
+    const now = new Date();
+    const weekStart = startOfWeek(now, { weekStartsOn: 1 });
+    const weekEnd = endOfWeek(now, { weekStartsOn: 1 });
+
     return rows.filter((r) => {
       const q = search.trim().toLowerCase();
       if (q) {
@@ -145,15 +170,42 @@ function CapPhatBaoPage() {
       if (startDate && r.ngay_dang_ky < startDate) return false;
       if (endDate && r.ngay_dang_ky > endDate) return false;
 
+      // Quick time filter
+      if (!startDate && !endDate && timeFilter !== "all") {
+        const rDateStr = r.ngay_dang_ky ? r.ngay_dang_ky.slice(0, 10) : "";
+        if (!rDateStr) return false;
+
+        if (timeFilter === "day") {
+          if (rDateStr !== todayStr) return false;
+        } else if (timeFilter === "month") {
+          if (rDateStr.slice(0, 7) !== todayMonthStr) return false;
+        } else if (timeFilter === "week") {
+          try {
+            const rDateObj = parseISO(rDateStr);
+            if (!isWithinInterval(rDateObj, { start: weekStart, end: weekEnd })) {
+              return false;
+            }
+          } catch {
+            return false;
+          }
+        }
+      }
+
       return true;
     });
-  }, [rows, search, selectedBao, startDate, endDate, baos]);
+  }, [rows, search, selectedBao, startDate, endDate, timeFilter, baos]);
 
-  const hasFilter = search !== "" || selectedBao !== "all" || startDate !== "" || endDate !== "";
+  const hasFilter =
+    search !== "" ||
+    selectedBao !== "all" ||
+    startDate !== "" ||
+    endDate !== "" ||
+    timeFilter !== "all";
 
   function resetFilters() {
     setSearch("");
     setSelectedBao("all");
+    setTimeFilter("all");
     setStartDate("");
     setEndDate("");
   }
@@ -244,13 +296,23 @@ function CapPhatBaoPage() {
   const capPhatBaoImportColumns: ColumnDef[] = [
     { key: "ten_bao", label: "Tên báo", aliases: ["Báo"], required: true },
     { key: "don_vi", label: "Đơn vị nhận", aliases: ["Đơn vị", "Nơi nhận"], required: true },
-    { key: "ngay_dang_ky", label: "Ngày đăng ký", aliases: ["Ngày cấp", "Thời gian"], required: true, transform: (v) => parseExcelDate(v) || format(new Date(), "yyyy-MM-dd") },
+    {
+      key: "ngay_dang_ky",
+      label: "Ngày đăng ký",
+      aliases: ["Ngày cấp", "Thời gian"],
+      required: true,
+      transform: (v) => parseExcelDate(v) || format(new Date(), "yyyy-MM-dd"),
+    },
   ];
 
   async function handleImportCapPhatBao(importedRows: Record<string, any>[]) {
     const toInsert = importedRows.map((r) => {
       const matchedBao = baos.find(
-        (b) => b.ten_bao.trim().toLowerCase() === String(r.ten_bao || "").trim().toLowerCase(),
+        (b) =>
+          b.ten_bao.trim().toLowerCase() ===
+          String(r.ten_bao || "")
+            .trim()
+            .toLowerCase(),
       );
       return {
         ten_bao: String(r.ten_bao || "").trim(),
@@ -270,7 +332,9 @@ function CapPhatBaoPage() {
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
           <h2 className="text-2xl font-bold">Quản lý cấp phát báo</h2>
-          <p className="text-sm text-muted-foreground">Theo dõi và phân phối báo chí cho các đơn vị</p>
+          <p className="text-sm text-muted-foreground">
+            Theo dõi và phân phối báo chí cho các đơn vị
+          </p>
         </div>
         <div className="flex gap-2 flex-wrap sm:flex-nowrap">
           <ExcelImportDialog
@@ -296,6 +360,17 @@ function CapPhatBaoPage() {
             <FileDown className="mr-2 h-4 w-4" />
             Xuất Excel
           </Button>
+          <Button onClick={() => setOpenExcelDialog(true)}>
+            <Plus className="mr-2 h-4 w-4" />
+            Thêm cấp phát báo
+          </Button>
+          <ExcelCapPhatDialog
+            open={openExcelDialog}
+            onOpenChange={setOpenExcelDialog}
+            baos={baos}
+            units={units}
+            onSuccess={() => qc.invalidateQueries({ queryKey: ["cap_phat_bao"] })}
+          />
           <Dialog
             open={open}
             onOpenChange={(v) => {
@@ -303,14 +378,6 @@ function CapPhatBaoPage() {
               if (!v) setEditing(null);
             }}
           >
-            <DialogTrigger asChild>
-              <Button
-                onClick={() => setEditing({ ngay_dang_ky: format(new Date(), "yyyy-MM-dd") })}
-              >
-                <Plus className="mr-2 h-4 w-4" />
-                Thêm đăng ký
-              </Button>
-            </DialogTrigger>
             <DialogContent>
               <DialogHeader>
                 <DialogTitle>{editing?.id ? "Sửa" : "Thêm"} đăng ký báo</DialogTitle>
@@ -366,10 +433,11 @@ function CapPhatBaoPage() {
                 </div>
                 <div className="space-y-1">
                   <Label>Đơn vị đăng ký *</Label>
-                  <Input
-                    placeholder="Ví dụ: Đại đội 1 - Tiểu đoàn 1"
-                    value={editing?.don_vi ?? ""}
-                    onChange={(e) => setEditing({ ...editing, don_vi: e.target.value })}
+                  <UnitTreeSelect
+                    units={units}
+                    value={editing?.don_vi ? editing.don_vi.split(", ") : []}
+                    onChange={(selected) => setEditing({ ...editing, don_vi: selected.join(", ") })}
+                    placeholder="Chọn đơn vị được cấp phát..."
                   />
                 </div>
                 <div className="space-y-1">
@@ -402,7 +470,8 @@ function CapPhatBaoPage() {
             <Newspaper className="h-4 w-4 text-primary" />
           </div>
           <div className="text-2xl font-extrabold text-foreground mt-1">
-            {summaryStats.uniqueBaoCount} <span className="text-xs font-normal text-muted-foreground">đầu báo</span>
+            {summaryStats.uniqueBaoCount}{" "}
+            <span className="text-xs font-normal text-muted-foreground">đầu báo</span>
           </div>
         </Card>
 
@@ -414,7 +483,8 @@ function CapPhatBaoPage() {
             <Send className="h-4 w-4 text-blue-600" />
           </div>
           <div className="text-2xl font-extrabold text-blue-700 mt-1">
-            {summaryStats.totalCount} <span className="text-xs font-normal text-muted-foreground">lượt</span>
+            {summaryStats.totalCount}{" "}
+            <span className="text-xs font-normal text-muted-foreground">lượt</span>
           </div>
         </Card>
 
@@ -426,20 +496,57 @@ function CapPhatBaoPage() {
             <Building2 className="h-4 w-4 text-purple-600" />
           </div>
           <div className="text-2xl font-extrabold text-purple-700 mt-1">
-            {summaryStats.uniqueUnitCount} <span className="text-xs font-normal text-muted-foreground">đơn vị</span>
+            {summaryStats.uniqueUnitCount}{" "}
+            <span className="text-xs font-normal text-muted-foreground">đơn vị</span>
           </div>
         </Card>
       </div>
 
       {/* Filter Bar */}
-      <Card className="p-4 space-y-3 bg-muted/40">
-        <div className="flex flex-wrap gap-3 items-center justify-between">
-          <div className="flex flex-wrap gap-2 items-center flex-1 min-w-[280px]">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+      <Card className="p-4 bg-card border shadow-sm">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap gap-2.5 items-center flex-1 min-w-[280px]">
+            {/* Quick Time Filter Buttons */}
+            <div className="flex items-center rounded-lg border bg-muted/60 p-1 gap-1">
+              <Button
+                variant={timeFilter === "all" ? "default" : "ghost"}
+                size="sm"
+                className="h-7 px-3 text-xs font-semibold"
+                onClick={() => setTimeFilter("all")}
+              >
+                Tất cả
+              </Button>
+              <Button
+                variant={timeFilter === "day" ? "default" : "ghost"}
+                size="sm"
+                className="h-7 px-3 text-xs font-semibold"
+                onClick={() => setTimeFilter("day")}
+              >
+                Hôm nay
+              </Button>
+              <Button
+                variant={timeFilter === "week" ? "default" : "ghost"}
+                size="sm"
+                className="h-7 px-3 text-xs font-semibold"
+                onClick={() => setTimeFilter("week")}
+              >
+                Tuần này
+              </Button>
+              <Button
+                variant={timeFilter === "month" ? "default" : "ghost"}
+                size="sm"
+                className="h-7 px-3 text-xs font-semibold"
+                onClick={() => setTimeFilter("month")}
+              >
+                Tháng này
+              </Button>
+            </div>
+
+            <div className="relative flex-1 min-w-[180px]">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Tìm tên báo, đơn vị..."
-                className="pl-9 pr-8 bg-background"
+                className="pl-9 pr-8 bg-background h-9 text-xs"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -454,9 +561,9 @@ function CapPhatBaoPage() {
             </div>
 
             {baos.length > 0 && (
-              <div className="w-[180px]">
+              <div className="w-[160px]">
                 <Select value={selectedBao} onValueChange={setSelectedBao}>
-                  <SelectTrigger className="bg-background">
+                  <SelectTrigger className="bg-background h-9 text-xs">
                     <SelectValue placeholder="Lọc theo tên báo" />
                   </SelectTrigger>
                   <SelectContent>
@@ -475,14 +582,14 @@ function CapPhatBaoPage() {
               <span>Từ ngày:</span>
               <Input
                 type="date"
-                className="w-[145px] h-9 bg-background text-xs"
+                className="w-[135px] h-9 bg-background text-xs"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
               />
               <span>Đến:</span>
               <Input
                 type="date"
-                className="w-[145px] h-9 bg-background text-xs"
+                className="w-[135px] h-9 bg-background text-xs"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
               />
@@ -493,7 +600,7 @@ function CapPhatBaoPage() {
                 variant="ghost"
                 size="sm"
                 onClick={resetFilters}
-                className="text-muted-foreground hover:text-foreground"
+                className="text-muted-foreground hover:text-foreground h-9 text-xs"
               >
                 <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
                 Đặt lại
@@ -501,16 +608,16 @@ function CapPhatBaoPage() {
             )}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center justify-between lg:justify-end gap-3 pt-2 lg:pt-0 border-t lg:border-t-0">
             <div className="text-xs text-muted-foreground font-medium">
               Hiển thị <span className="text-foreground font-bold">{filteredRows.length}</span> /{" "}
               {rows.length} cấp phát
             </div>
 
             {/* View Mode Switcher */}
-            <div className="flex items-center rounded-lg border bg-muted p-1 shadow-2xs">
+            <div className="flex items-center rounded-lg border bg-muted p-1 gap-1">
               <Button
-                variant={viewMode === "table" ? "secondary" : "ghost"}
+                variant={viewMode === "table" ? "default" : "ghost"}
                 size="sm"
                 className="h-7 px-2.5 text-xs font-medium"
                 onClick={() => setViewMode("table")}
@@ -519,7 +626,7 @@ function CapPhatBaoPage() {
                 Bảng dọc
               </Button>
               <Button
-                variant={viewMode === "grid" ? "secondary" : "ghost"}
+                variant={viewMode === "grid" ? "default" : "ghost"}
                 size="sm"
                 className="h-7 px-2.5 text-xs font-medium"
                 onClick={() => setViewMode("grid")}
@@ -532,439 +639,154 @@ function CapPhatBaoPage() {
         </div>
       </Card>
 
-      <Tabs defaultValue="day">
-        <TabsList>
-          <TabsTrigger value="day">Theo ngày ({byDay.length} ngày)</TabsTrigger>
-          <TabsTrigger value="month">Theo tháng ({byMonth.length} tháng)</TabsTrigger>
-          <TabsTrigger value="all">Tất cả ({filteredRows.length})</TabsTrigger>
-        </TabsList>
-
-        {/* Tab: Tất cả */}
-        <TabsContent value="all" className="mt-3">
-          {viewMode === "table" ? (
-            <Card className="overflow-hidden">
-              <Table className="table-fixed w-full">
-                <TableHeader className="bg-muted/50">
-                  <TableRow>
-                    <TableHead className="w-[45%] font-bold">Tên báo</TableHead>
-                    <TableHead className="w-[35%] font-bold">Đơn vị nhận</TableHead>
-                    <TableHead className="w-[120px] font-bold">Ngày đăng ký</TableHead>
-                    <TableHead className="w-[80px] text-right font-bold">Thao tác</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filteredRows.length === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
-                        {hasFilter ? "Không tìm thấy kết quả phù hợp" : "Chưa có dữ liệu"}
-                      </TableCell>
-                    </TableRow>
-                  )}
-                  {filteredRows.map((r) => (
-                    <TableRow key={r.id}>
-                      <TableCell className="w-[45%] font-semibold truncate">{r.ten_bao}</TableCell>
-                      <TableCell className="w-[35%] text-foreground truncate">{r.don_vi}</TableCell>
-                      <TableCell className="w-[120px] font-mono text-xs text-muted-foreground">
-                        {formatDateVN(r.ngay_dang_ky)}
-                      </TableCell>
-                      <TableCell className="w-[80px] text-right">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          onClick={() => {
-                            setEditing(r);
-                            setOpen(true);
-                          }}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </Button>
-                        <AlertDialog>
-                          <AlertDialogTrigger asChild>
-                            <Button size="icon" variant="ghost">
-                              <Trash2 className="h-4 w-4 text-destructive" />
-                            </Button>
-                          </AlertDialogTrigger>
-                          <AlertDialogContent>
-                            <AlertDialogHeader>
-                              <AlertDialogTitle>Xoá đăng ký?</AlertDialogTitle>
-                              <AlertDialogDescription>Không thể hoàn tác.</AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                              <AlertDialogCancel>Huỷ</AlertDialogCancel>
-                              <AlertDialogAction onClick={() => remove(r.id)}>Xoá</AlertDialogAction>
-                            </AlertDialogFooter>
-                          </AlertDialogContent>
-                        </AlertDialog>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </Card>
-          ) : (
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+      {/* Content View Modes */}
+      {viewMode === "table" ? (
+        <Card className="overflow-hidden border shadow-sm">
+          <Table className="table-fixed w-full">
+            <TableHeader className="bg-muted/50">
+              <TableRow>
+                <TableHead className="w-[45%] font-bold">Tên báo</TableHead>
+                <TableHead className="w-[35%] font-bold">Đơn vị nhận</TableHead>
+                <TableHead className="w-[120px] font-bold">Ngày đăng ký</TableHead>
+                <TableHead className="w-[80px] text-right font-bold">Thao tác</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {filteredRows.length === 0 && (
-                <Card className="col-span-full py-12 text-center text-muted-foreground">
-                  Chưa có dữ liệu cấp phát báo
-                </Card>
+                <TableRow>
+                  <TableCell colSpan={4} className="py-12 text-center text-muted-foreground">
+                    {hasFilter
+                      ? "Không tìm thấy kết quả cấp phát báo phù hợp"
+                      : "Chưa có dữ liệu cấp phát báo"}
+                  </TableCell>
+                </TableRow>
               )}
               {filteredRows.map((r) => (
-                <Card key={r.id} className="hover:border-primary/50 transition-all shadow-xs flex flex-col justify-between">
-                  <CardHeader className="pb-2 bg-muted/20">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 truncate">
-                        <Newspaper className="h-4 w-4 text-primary shrink-0" />
-                        <span className="font-bold text-sm text-foreground truncate">{r.ten_bao}</span>
-                      </div>
-                      <div className="flex items-center gap-1 shrink-0">
+                <TableRow key={r.id} className="hover:bg-muted/30 transition-colors">
+                  <TableCell className="w-[45%] font-semibold truncate">{r.ten_bao}</TableCell>
+                  <TableCell className="w-[35%] text-foreground truncate font-medium">
+                    {r.don_vi}
+                  </TableCell>
+                  <TableCell className="w-[120px] font-mono text-xs text-muted-foreground">
+                    {formatDateVN(r.ngay_dang_ky)}
+                  </TableCell>
+                  <TableCell className="w-[80px] text-right">
+                    <div className="flex items-center justify-end gap-1">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-8 w-8 text-muted-foreground hover:text-primary"
+                        onClick={() => {
+                          setEditing(r);
+                          setOpen(true);
+                        }}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>Xoá đăng ký cấp phát?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                              Không thể hoàn tác hành động này.
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>Huỷ</AlertDialogCancel>
+                            <AlertDialogAction onClick={() => remove(r.id)}>Xoá</AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </Card>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+          {filteredRows.length === 0 && (
+            <Card className="col-span-full py-12 text-center text-muted-foreground">
+              {hasFilter
+                ? "Không tìm thấy kết quả cấp phát báo phù hợp"
+                : "Chưa có dữ liệu cấp phát báo"}
+            </Card>
+          )}
+          {filteredRows.map((r) => (
+            <Card
+              key={r.id}
+              className="group overflow-hidden border hover:border-primary/50 transition-all shadow-xs flex flex-col justify-between"
+            >
+              <CardHeader className="pb-2 bg-gradient-to-r from-primary/5 via-muted/20 to-transparent">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 truncate">
+                    <Newspaper className="h-4 w-4 text-primary shrink-0" />
+                    <span className="font-bold text-sm text-foreground truncate">{r.ten_bao}</span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7 text-muted-foreground hover:text-primary"
+                      onClick={() => {
+                        setEditing(r);
+                        setOpen(true);
+                      }}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
                         <Button
                           size="icon"
                           variant="ghost"
-                          className="h-7 w-7"
-                          onClick={() => {
-                            setEditing(r);
-                            setOpen(true);
-                          }}
+                          className="h-7 w-7 text-muted-foreground hover:text-destructive"
                         >
-                          <Pencil className="h-3.5 w-3.5" />
+                          <Trash2 className="h-3.5 w-3.5" />
                         </Button>
-                        <AlertDialog>
-                          <AlertDialogTrigger asChild>
-                            <Button size="icon" variant="ghost" className="h-7 w-7">
-                              <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                            </Button>
-                          </AlertDialogTrigger>
-                          <AlertDialogContent>
-                            <AlertDialogHeader>
-                              <AlertDialogTitle>Xoá?</AlertDialogTitle>
-                              <AlertDialogDescription>Không thể hoàn tác.</AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                              <AlertDialogCancel>Huỷ</AlertDialogCancel>
-                              <AlertDialogAction onClick={() => remove(r.id)}>Xoá</AlertDialogAction>
-                            </AlertDialogFooter>
-                          </AlertDialogContent>
-                        </AlertDialog>
-                      </div>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="pt-3 text-xs space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">Đơn vị nhận:</span>
-                      <Badge variant="secondary" className="font-semibold bg-primary/10 text-primary">{r.don_vi}</Badge>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-muted-foreground">Ngày đăng ký:</span>
-                      <span className="font-mono font-medium">{formatDateVN(r.ngay_dang_ky)}</span>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          )}
-        </TabsContent>
-
-        {/* Tab: Theo ngày */}
-        <TabsContent value="day" className="space-y-4 mt-3">
-          {byDay.length === 0 && (
-            <Card className="py-12 text-center text-muted-foreground">Chưa có dữ liệu</Card>
-          )}
-
-          {byDay.map(({ day, list, uniqueBao }) => (
-            <Card key={day} className="overflow-hidden shadow-xs border">
-              <CardHeader className="py-3 px-4 bg-gradient-to-r from-primary/10 via-muted/30 to-transparent border-b">
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <CardTitle className="text-base flex items-center gap-2 font-bold text-foreground">
-                    <Calendar className="h-4 w-4 text-primary shrink-0" />
-                    <span>Ngày {formatDateVN(day)}</span>
-                  </CardTitle>
-
-                  {/* Daily Title & Delivery Summary Badges */}
-                  <div className="flex items-center gap-2">
-                    <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20 font-semibold">
-                      {uniqueBao} đầu báo
-                    </Badge>
-                    <Badge variant="secondary" className="font-semibold">
-                      {list.length} lượt cấp phát
-                    </Badge>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogHeader>
+                          <AlertDialogTitle>Xoá đăng ký?</AlertDialogTitle>
+                          <AlertDialogDescription>
+                            Không thể hoàn tác hành động này.
+                          </AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel>Huỷ</AlertDialogCancel>
+                          <AlertDialogAction onClick={() => remove(r.id)}>Xoá</AlertDialogAction>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
                   </div>
                 </div>
               </CardHeader>
-
-              <CardContent className="p-0">
-                {viewMode === "table" ? (
-                  <Table className="table-fixed w-full">
-                    <TableHeader className="bg-muted/50 border-b">
-                      <TableRow>
-                        <TableHead className="w-[45%] font-bold text-foreground">Tên báo</TableHead>
-                        <TableHead className="w-[40%] font-bold text-foreground">Đơn vị nhận</TableHead>
-                        <TableHead className="w-[15%] text-right font-bold text-foreground">Thao tác</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {list.map((r) => (
-                        <TableRow key={r.id} className="hover:bg-muted/30 transition-colors">
-                          <TableCell className="w-[45%] font-semibold text-foreground truncate">
-                            {r.ten_bao}
-                          </TableCell>
-                          <TableCell className="w-[40%] text-foreground truncate font-medium">
-                            {r.don_vi}
-                          </TableCell>
-                          <TableCell className="w-[15%] text-right">
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              className="h-8 w-8"
-                              onClick={() => {
-                                setEditing(r);
-                                setOpen(true);
-                              }}
-                            >
-                              <Pencil className="h-4 w-4 text-muted-foreground hover:text-primary" />
-                            </Button>
-                            <AlertDialog>
-                              <AlertDialogTrigger asChild>
-                                <Button size="icon" variant="ghost" className="h-8 w-8">
-                                  <Trash2 className="h-4 w-4 text-destructive" />
-                                </Button>
-                              </AlertDialogTrigger>
-                              <AlertDialogContent>
-                                <AlertDialogHeader>
-                                  <AlertDialogTitle>Xoá đăng ký?</AlertDialogTitle>
-                                  <AlertDialogDescription>Không thể hoàn tác.</AlertDialogDescription>
-                                </AlertDialogHeader>
-                                <AlertDialogFooter>
-                                  <AlertDialogCancel>Huỷ</AlertDialogCancel>
-                                  <AlertDialogAction onClick={() => remove(r.id)}>
-                                    Xoá
-                                  </AlertDialogAction>
-                                </AlertDialogFooter>
-                              </AlertDialogContent>
-                            </AlertDialog>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                ) : (
-                  <div className="p-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {list.map((r) => (
-                      <div
-                        key={r.id}
-                        className="p-3 rounded-lg border bg-card hover:bg-muted/20 transition-all flex flex-col justify-between gap-2"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 truncate">
-                            <Newspaper className="h-4 w-4 text-primary shrink-0" />
-                            <span className="font-bold text-sm text-foreground truncate">
-                              {r.ten_bao}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              className="h-7 w-7"
-                              onClick={() => {
-                                setEditing(r);
-                                setOpen(true);
-                              }}
-                            >
-                              <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
-                            </Button>
-                            <AlertDialog>
-                              <AlertDialogTrigger asChild>
-                                <Button size="icon" variant="ghost" className="h-7 w-7">
-                                  <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                                </Button>
-                              </AlertDialogTrigger>
-                              <AlertDialogContent>
-                                <AlertDialogHeader>
-                                  <AlertDialogTitle>Xoá?</AlertDialogTitle>
-                                  <AlertDialogDescription>Không thể hoàn tác.</AlertDialogDescription>
-                                </AlertDialogHeader>
-                                <AlertDialogFooter>
-                                  <AlertDialogCancel>Huỷ</AlertDialogCancel>
-                                  <AlertDialogAction onClick={() => remove(r.id)}>
-                                    Xoá
-                                  </AlertDialogAction>
-                                </AlertDialogFooter>
-                              </AlertDialogContent>
-                            </AlertDialog>
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between text-xs pt-1 border-t">
-                          <span className="text-muted-foreground">Đơn vị nhận:</span>
-                          <Badge variant="secondary" className="font-semibold bg-primary/10 text-primary">
-                            {r.don_vi}
-                          </Badge>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          ))}
-        </TabsContent>
-
-        {/* Tab: Theo tháng */}
-        <TabsContent value="month" className="space-y-4 mt-3">
-          {byMonth.length === 0 && (
-            <Card className="py-12 text-center text-muted-foreground">Chưa có dữ liệu</Card>
-          )}
-
-          {byMonth.map(({ month, list, uniqueBao }) => (
-            <Card key={month} className="overflow-hidden shadow-xs border">
-              <CardHeader className="py-3 px-4 bg-gradient-to-r from-purple-500/10 via-muted/30 to-transparent border-b">
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <CardTitle className="text-base flex items-center gap-2 font-bold text-foreground">
-                    <Calendar className="h-4 w-4 text-purple-600 shrink-0" />
-                    <span>{formatMonthVN(month)}</span>
-                  </CardTitle>
-
-                  {/* Monthly Summary Badges */}
-                  <div className="flex items-center gap-2">
-                    <Badge variant="outline" className="bg-purple-500/10 text-purple-700 border-purple-200 font-semibold">
-                      {uniqueBao} đầu báo
-                    </Badge>
-                    <Badge variant="secondary" className="font-semibold">
-                      {list.length} lượt cấp phát
-                    </Badge>
-                  </div>
+              <CardContent className="pt-3 text-xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Đơn vị nhận:</span>
+                  <Badge variant="secondary" className="font-semibold bg-primary/10 text-primary">
+                    {r.don_vi}
+                  </Badge>
                 </div>
-              </CardHeader>
-
-              <CardContent className="p-0">
-                {viewMode === "table" ? (
-                  <Table className="table-fixed w-full">
-                    <TableHeader className="bg-muted/50 border-b">
-                      <TableRow>
-                        <TableHead className="w-[40%] font-bold text-foreground">Tên báo</TableHead>
-                        <TableHead className="w-[35%] font-bold text-foreground">Đơn vị nhận</TableHead>
-                        <TableHead className="w-[120px] font-bold text-foreground">Ngày đăng ký</TableHead>
-                        <TableHead className="w-[80px] text-right font-bold text-foreground">Thao tác</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {list.map((r) => (
-                        <TableRow key={r.id} className="hover:bg-muted/30 transition-colors">
-                          <TableCell className="w-[40%] font-semibold text-foreground truncate">
-                            {r.ten_bao}
-                          </TableCell>
-                          <TableCell className="w-[35%] text-foreground truncate font-medium">
-                            {r.don_vi}
-                          </TableCell>
-                          <TableCell className="w-[120px] font-mono text-xs text-muted-foreground">
-                            {formatDateVN(r.ngay_dang_ky)}
-                          </TableCell>
-                          <TableCell className="w-[80px] text-right">
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              className="h-8 w-8"
-                              onClick={() => {
-                                setEditing(r);
-                                setOpen(true);
-                              }}
-                            >
-                              <Pencil className="h-4 w-4 text-muted-foreground hover:text-primary" />
-                            </Button>
-                            <AlertDialog>
-                              <AlertDialogTrigger asChild>
-                                <Button size="icon" variant="ghost" className="h-8 w-8">
-                                  <Trash2 className="h-4 w-4 text-destructive" />
-                                </Button>
-                              </AlertDialogTrigger>
-                              <AlertDialogContent>
-                                <AlertDialogHeader>
-                                  <AlertDialogTitle>Xoá?</AlertDialogTitle>
-                                  <AlertDialogDescription>Không thể hoàn tác.</AlertDialogDescription>
-                                </AlertDialogHeader>
-                                <AlertDialogFooter>
-                                  <AlertDialogCancel>Huỷ</AlertDialogCancel>
-                                  <AlertDialogAction onClick={() => remove(r.id)}>
-                                    Xoá
-                                  </AlertDialogAction>
-                                </AlertDialogFooter>
-                              </AlertDialogContent>
-                            </AlertDialog>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                ) : (
-                  <div className="p-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {list.map((r) => (
-                      <div
-                        key={r.id}
-                        className="p-3 rounded-lg border bg-card hover:bg-muted/20 transition-all flex flex-col justify-between gap-2"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 truncate">
-                            <Newspaper className="h-4 w-4 text-purple-600 shrink-0" />
-                            <span className="font-bold text-sm text-foreground truncate">
-                              {r.ten_bao}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              className="h-7 w-7"
-                              onClick={() => {
-                                setEditing(r);
-                                setOpen(true);
-                              }}
-                            >
-                              <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
-                            </Button>
-                            <AlertDialog>
-                              <AlertDialogTrigger asChild>
-                                <Button size="icon" variant="ghost" className="h-7 w-7">
-                                  <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                                </Button>
-                              </AlertDialogTrigger>
-                              <AlertDialogContent>
-                                <AlertDialogHeader>
-                                  <AlertDialogTitle>Xoá?</AlertDialogTitle>
-                                  <AlertDialogDescription>Không thể hoàn tác.</AlertDialogDescription>
-                                </AlertDialogHeader>
-                                <AlertDialogFooter>
-                                  <AlertDialogCancel>Huỷ</AlertDialogCancel>
-                                  <AlertDialogAction onClick={() => remove(r.id)}>
-                                    Xoá
-                                  </AlertDialogAction>
-                                </AlertDialogFooter>
-                              </AlertDialogContent>
-                            </AlertDialog>
-                          </div>
-                        </div>
-                        <div className="space-y-1 pt-1 border-t text-xs">
-                          <div className="flex items-center justify-between">
-                            <span className="text-muted-foreground">Đơn vị nhận:</span>
-                            <Badge variant="secondary" className="font-semibold bg-primary/10 text-primary">
-                              {r.don_vi}
-                            </Badge>
-                          </div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-muted-foreground">Ngày cấp:</span>
-                            <span className="font-mono text-muted-foreground">
-                              {formatDateVN(r.ngay_dang_ky)}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Ngày đăng ký:</span>
+                  <span className="font-mono font-medium">{formatDateVN(r.ngay_dang_ky)}</span>
+                </div>
               </CardContent>
             </Card>
           ))}
-        </TabsContent>
-      </Tabs>
+        </div>
+      )}
     </div>
   );
 }
-

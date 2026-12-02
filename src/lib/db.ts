@@ -1,5 +1,7 @@
+import { generateUUID } from "@/lib/utils";
+
 export const DB_NAME = "HCM_Library_Hub_DB";
-export const DB_VERSION = 1;
+export const DB_VERSION = 3;
 
 export const STORES = [
   "bao",
@@ -9,9 +11,39 @@ export const STORES = [
   "muon_tra",
   "phat_thanh",
   "vat_tu",
+  "don_vi",
+  "vi_tri",
 ] as const;
 
 export type TableName = (typeof STORES)[number];
+
+export type DonVi = {
+  id: string;
+  ten: string;
+  created_at?: string;
+};
+
+export const INITIAL_DON_VI_DATA: DonVi[] = [
+  { id: "dd-1", ten: "Đại đội 1" },
+  { id: "dd-2", ten: "Đại đội 2" },
+  { id: "dd-3", ten: "Đại đội 3" },
+  { id: "dd-4", ten: "Đại đội 4" },
+];
+
+export type ViTri = {
+  id: string;
+  ten: string;
+  ghi_chu?: string;
+  created_at?: string;
+};
+
+export const INITIAL_VI_TRI_DATA: ViTri[] = [
+  { id: "vt-1", ten: "Tủ 1 - Tầng 1" },
+  { id: "vt-2", ten: "Tủ 1 - Tầng 2" },
+  { id: "vt-3", ten: "Tủ 2 - Tầng 1" },
+  { id: "vt-4", ten: "Kệ Bác Hồ" },
+  { id: "vt-5", ten: "Tủ sách Truyền thống" },
+];
 
 export function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -53,7 +85,7 @@ export async function putToStore<T = Record<string, unknown>>(
   const dbInst = await openDB();
   const now = new Date().toISOString();
   const record = {
-    id: (item.id as string) || crypto.randomUUID(),
+    id: (item.id as string) || generateUUID(),
     created_at: (item.created_at as string) || now,
     updated_at: now,
     ...item,

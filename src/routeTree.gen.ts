@@ -15,10 +15,12 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedBaoRouteImport } from './routes/_authenticated/bao'
 import { Route as AuthenticatedCapPhatBaoRouteImport } from './routes/_authenticated/cap-phat-bao'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
+import { Route as AuthenticatedDonViRouteImport } from './routes/_authenticated/don-vi'
 import { Route as AuthenticatedHoatDongRouteImport } from './routes/_authenticated/hoat-dong'
 import { Route as AuthenticatedMuonTraRouteImport } from './routes/_authenticated/muon-tra'
 import { Route as AuthenticatedPhatThanhRouteImport } from './routes/_authenticated/phat-thanh'
 import { Route as AuthenticatedSachRouteImport } from './routes/_authenticated/sach'
+import { Route as AuthenticatedThuyetMinhBangAnhRouteImport } from './routes/_authenticated/thuyet-minh-bang-anh'
 import { Route as AuthenticatedVatTuRouteImport } from './routes/_authenticated/vat-tu'
 
 const IndexRoute = IndexRouteImport.update({
@@ -50,6 +52,11 @@ const AuthenticatedDashboardRoute = AuthenticatedDashboardRouteImport.update({
   path: '/dashboard',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedDonViRoute = AuthenticatedDonViRouteImport.update({
+  id: '/don-vi',
+  path: '/don-vi',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedHoatDongRoute = AuthenticatedHoatDongRouteImport.update({
   id: '/hoat-dong',
   path: '/hoat-dong',
@@ -70,6 +77,12 @@ const AuthenticatedSachRoute = AuthenticatedSachRouteImport.update({
   path: '/sach',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedThuyetMinhBangAnhRoute =
+  AuthenticatedThuyetMinhBangAnhRouteImport.update({
+    id: '/thuyet-minh-bang-anh',
+    path: '/thuyet-minh-bang-anh',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedVatTuRoute = AuthenticatedVatTuRouteImport.update({
   id: '/vat-tu',
   path: '/vat-tu',
@@ -82,10 +95,12 @@ export interface FileRoutesByFullPath {
   '/bao': typeof AuthenticatedBaoRoute
   '/cap-phat-bao': typeof AuthenticatedCapPhatBaoRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
+  '/don-vi': typeof AuthenticatedDonViRoute
   '/hoat-dong': typeof AuthenticatedHoatDongRoute
   '/muon-tra': typeof AuthenticatedMuonTraRoute
   '/phat-thanh': typeof AuthenticatedPhatThanhRoute
   '/sach': typeof AuthenticatedSachRoute
+  '/thuyet-minh-bang-anh': typeof AuthenticatedThuyetMinhBangAnhRoute
   '/vat-tu': typeof AuthenticatedVatTuRoute
 }
 export interface FileRoutesByTo {
@@ -94,10 +109,12 @@ export interface FileRoutesByTo {
   '/bao': typeof AuthenticatedBaoRoute
   '/cap-phat-bao': typeof AuthenticatedCapPhatBaoRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
+  '/don-vi': typeof AuthenticatedDonViRoute
   '/hoat-dong': typeof AuthenticatedHoatDongRoute
   '/muon-tra': typeof AuthenticatedMuonTraRoute
   '/phat-thanh': typeof AuthenticatedPhatThanhRoute
   '/sach': typeof AuthenticatedSachRoute
+  '/thuyet-minh-bang-anh': typeof AuthenticatedThuyetMinhBangAnhRoute
   '/vat-tu': typeof AuthenticatedVatTuRoute
 }
 export interface FileRoutesById {
@@ -108,10 +125,12 @@ export interface FileRoutesById {
   '/_authenticated/bao': typeof AuthenticatedBaoRoute
   '/_authenticated/cap-phat-bao': typeof AuthenticatedCapPhatBaoRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
+  '/_authenticated/don-vi': typeof AuthenticatedDonViRoute
   '/_authenticated/hoat-dong': typeof AuthenticatedHoatDongRoute
   '/_authenticated/muon-tra': typeof AuthenticatedMuonTraRoute
   '/_authenticated/phat-thanh': typeof AuthenticatedPhatThanhRoute
   '/_authenticated/sach': typeof AuthenticatedSachRoute
+  '/_authenticated/thuyet-minh-bang-anh': typeof AuthenticatedThuyetMinhBangAnhRoute
   '/_authenticated/vat-tu': typeof AuthenticatedVatTuRoute
 }
 export interface FileRouteTypes {
@@ -122,10 +141,12 @@ export interface FileRouteTypes {
     | '/bao'
     | '/cap-phat-bao'
     | '/dashboard'
+    | '/don-vi'
     | '/hoat-dong'
     | '/muon-tra'
     | '/phat-thanh'
     | '/sach'
+    | '/thuyet-minh-bang-anh'
     | '/vat-tu'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -134,10 +155,12 @@ export interface FileRouteTypes {
     | '/bao'
     | '/cap-phat-bao'
     | '/dashboard'
+    | '/don-vi'
     | '/hoat-dong'
     | '/muon-tra'
     | '/phat-thanh'
     | '/sach'
+    | '/thuyet-minh-bang-anh'
     | '/vat-tu'
   id:
     | '__root__'
@@ -147,10 +170,12 @@ export interface FileRouteTypes {
     | '/_authenticated/bao'
     | '/_authenticated/cap-phat-bao'
     | '/_authenticated/dashboard'
+    | '/_authenticated/don-vi'
     | '/_authenticated/hoat-dong'
     | '/_authenticated/muon-tra'
     | '/_authenticated/phat-thanh'
     | '/_authenticated/sach'
+    | '/_authenticated/thuyet-minh-bang-anh'
     | '/_authenticated/vat-tu'
   fileRoutesById: FileRoutesById
 }
@@ -204,6 +229,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedDashboardRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/don-vi': {
+      id: '/_authenticated/don-vi'
+      path: '/don-vi'
+      fullPath: '/don-vi'
+      preLoaderRoute: typeof AuthenticatedDonViRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/hoat-dong': {
       id: '/_authenticated/hoat-dong'
       path: '/hoat-dong'
@@ -232,6 +264,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSachRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/thuyet-minh-bang-anh': {
+      id: '/_authenticated/thuyet-minh-bang-anh'
+      path: '/thuyet-minh-bang-anh'
+      fullPath: '/thuyet-minh-bang-anh'
+      preLoaderRoute: typeof AuthenticatedThuyetMinhBangAnhRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/vat-tu': {
       id: '/_authenticated/vat-tu'
       path: '/vat-tu'
@@ -246,10 +285,12 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedBaoRoute: typeof AuthenticatedBaoRoute
   AuthenticatedCapPhatBaoRoute: typeof AuthenticatedCapPhatBaoRoute
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
+  AuthenticatedDonViRoute: typeof AuthenticatedDonViRoute
   AuthenticatedHoatDongRoute: typeof AuthenticatedHoatDongRoute
   AuthenticatedMuonTraRoute: typeof AuthenticatedMuonTraRoute
   AuthenticatedPhatThanhRoute: typeof AuthenticatedPhatThanhRoute
   AuthenticatedSachRoute: typeof AuthenticatedSachRoute
+  AuthenticatedThuyetMinhBangAnhRoute: typeof AuthenticatedThuyetMinhBangAnhRoute
   AuthenticatedVatTuRoute: typeof AuthenticatedVatTuRoute
 }
 
@@ -257,10 +298,12 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedBaoRoute: AuthenticatedBaoRoute,
   AuthenticatedCapPhatBaoRoute: AuthenticatedCapPhatBaoRoute,
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
+  AuthenticatedDonViRoute: AuthenticatedDonViRoute,
   AuthenticatedHoatDongRoute: AuthenticatedHoatDongRoute,
   AuthenticatedMuonTraRoute: AuthenticatedMuonTraRoute,
   AuthenticatedPhatThanhRoute: AuthenticatedPhatThanhRoute,
   AuthenticatedSachRoute: AuthenticatedSachRoute,
+  AuthenticatedThuyetMinhBangAnhRoute: AuthenticatedThuyetMinhBangAnhRoute,
   AuthenticatedVatTuRoute: AuthenticatedVatTuRoute,
 }
 

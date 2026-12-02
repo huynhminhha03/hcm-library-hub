@@ -89,11 +89,11 @@ type V = {
 };
 
 const TT_LABEL: Record<number, string> = {
-  1: "Cấp 1 - Rất tốt",
-  2: "Cấp 2 - Tốt",
-  3: "Cấp 3 - Khá",
-  4: "Cấp 4 - Trung bình",
-  5: "Cấp 5 - Kém",
+  1: "Cấp 1",
+  2: "Cấp 2",
+  3: "Cấp 3",
+  4: "Cấp 4",
+  5: "Cấp 5",
 };
 const TT_COLOR: Record<number, string> = {
   1: "bg-green-500/10 text-green-700 border-green-200",
@@ -191,7 +191,14 @@ function VatTuPage() {
         const matchAllocList = (r.danh_sach_cap_phat || []).some((u) =>
           u.don_vi.toLowerCase().includes(q),
         );
-        if (!matchName && !matchNotes && !matchUnitStr && !matchCard && !matchStt && !matchAllocList)
+        if (
+          !matchName &&
+          !matchNotes &&
+          !matchUnitStr &&
+          !matchCard &&
+          !matchStt &&
+          !matchAllocList
+        )
           return false;
       }
       if (filterTinhTrang !== "all") {
@@ -358,7 +365,7 @@ function VatTuPage() {
 
   const sampleVatTuData = [
     {
-      "STT": 1,
+      STT: 1,
       "Tên vật tư": "Tivi Sony 55 inch",
       "Số thẻ tài sản": "TS-2023-001",
       "Đơn vị nhận": "c1: 2, c2: 1",
@@ -369,7 +376,7 @@ function VatTuPage() {
       "Ghi chú": "Đặt tại phòng sinh hoạt c1 và c2",
     },
     {
-      "STT": 2,
+      STT: 2,
       "Tên vật tư": "Bộ loa thùng Soundking",
       "Số thẻ tài sản": "TS-2022-015",
       "Đơn vị nhận": "c3: 1",
@@ -384,9 +391,22 @@ function VatTuPage() {
   const vatTuImportColumns: ColumnDef[] = [
     { key: "stt", label: "STT", aliases: ["Số thứ tự"], transform: (v) => (v ? Number(v) : null) },
     { key: "ten_vat_tu", label: "Tên vật tư", aliases: ["Vật tư", "Tên thiết bị"], required: true },
-    { key: "so_the_tai_san", label: "Số thẻ tài sản", aliases: ["Số thẻ", "Mã tài sản", "Thẻ tài sản"] },
-    { key: "don_vi_nhan", label: "Đơn vị nhận", aliases: ["Đơn vị nhận cấp phát", "Đơn vị", "Nơi nhận"] },
-    { key: "so_luong", label: "Số lượng", aliases: ["Tổng số lượng", "Số lượng"], transform: (v) => (v ? Math.max(1, Number(v)) : 1) },
+    {
+      key: "so_the_tai_san",
+      label: "Số thẻ tài sản",
+      aliases: ["Số thẻ", "Mã tài sản", "Thẻ tài sản"],
+    },
+    {
+      key: "don_vi_nhan",
+      label: "Đơn vị nhận",
+      aliases: ["Đơn vị nhận cấp phát", "Đơn vị", "Nơi nhận"],
+    },
+    {
+      key: "so_luong",
+      label: "Số lượng",
+      aliases: ["Tổng số lượng", "Số lượng"],
+      transform: (v) => (v ? Math.max(1, Number(v)) : 1),
+    },
     {
       key: "tinh_trang",
       label: "Tình trạng",
@@ -403,8 +423,18 @@ function VatTuPage() {
         return 1;
       },
     },
-    { key: "nam_nhan", label: "Năm nhận", aliases: ["Năm nhận vật tư"], transform: (v) => (v ? Number(v) : null) },
-    { key: "nien_han", label: "Niên hạn", aliases: ["Niên hạn (năm)"], transform: (v) => (v ? Number(v) : null) },
+    {
+      key: "nam_nhan",
+      label: "Năm nhận",
+      aliases: ["Năm nhận vật tư"],
+      transform: (v) => (v ? Number(v) : null),
+    },
+    {
+      key: "nien_han",
+      label: "Niên hạn",
+      aliases: ["Niên hạn (năm)"],
+      transform: (v) => (v ? Number(v) : null),
+    },
     { key: "ghi_chu", label: "Ghi chú", aliases: ["Ghi chú"] },
   ];
 
@@ -496,9 +526,7 @@ function VatTuPage() {
                       type="number"
                       min={0}
                       value={editing?.so_luong ?? 0}
-                      onChange={(e) =>
-                        setEditing({ ...editing, so_luong: Number(e.target.value) })
-                      }
+                      onChange={(e) => setEditing({ ...editing, so_luong: Number(e.target.value) })}
                     />
                   </div>
                   <div className="space-y-1">
@@ -752,7 +780,8 @@ function VatTuPage() {
               </div>
 
               {/* History Flow Breadcrumb */}
-              {selectedHistoryItem.lich_su_cap_phat && selectedHistoryItem.lich_su_cap_phat.length > 0 ? (
+              {selectedHistoryItem.lich_su_cap_phat &&
+              selectedHistoryItem.lich_su_cap_phat.length > 0 ? (
                 <div className="space-y-3">
                   <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                     Luồng luân chuyển đơn vị
@@ -788,9 +817,7 @@ function VatTuPage() {
                         <div key={idx} className="relative flex flex-col gap-0.5">
                           <span
                             className={`absolute -left-[19px] top-1 h-2.5 w-2.5 rounded-full border-2 bg-background ${
-                              isCurrent
-                                ? "border-primary bg-primary"
-                                : "border-muted-foreground/40"
+                              isCurrent ? "border-primary bg-primary" : "border-muted-foreground/40"
                             }`}
                           />
                           <div className="flex items-center justify-between gap-2">
@@ -962,7 +989,10 @@ function VatTuPage() {
                     <TableCell className="font-medium">{r.ten_vat_tu}</TableCell>
                     <TableCell>
                       {r.so_the_tai_san ? (
-                        <Badge variant="outline" className="font-mono text-[11px] bg-muted/40 font-semibold">
+                        <Badge
+                          variant="outline"
+                          className="font-mono text-[11px] bg-muted/40 font-semibold"
+                        >
                           {r.so_the_tai_san}
                         </Badge>
                       ) : (
@@ -1045,11 +1075,7 @@ function VatTuPage() {
                     <TableCell>{r.nien_han ? `${r.nien_han} năm` : "—"}</TableCell>
                     <TableCell className="max-w-xs text-xs">{r.ghi_chu}</TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => openEditModal(r)}
-                      >
+                      <Button size="icon" variant="ghost" onClick={() => openEditModal(r)}>
                         <Pencil className="h-4 w-4" />
                       </Button>
                       <AlertDialog>
@@ -1080,4 +1106,3 @@ function VatTuPage() {
     </div>
   );
 }
-

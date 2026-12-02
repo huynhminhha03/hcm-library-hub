@@ -190,9 +190,7 @@ export function AudioSchedulerProvider({ children }: { children: React.ReactNode
   }, []);
 
   return (
-    <AudioSchedulerContext.Provider
-      value={{ playTrack, stopPlayback, currentTrack, isPlaying }}
-    >
+    <AudioSchedulerContext.Provider value={{ playTrack, stopPlayback, currentTrack, isPlaying }}>
       {children}
 
       {/* Floating Bottom Broadcast Player Notification Bar */}

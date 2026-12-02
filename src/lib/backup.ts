@@ -18,23 +18,16 @@ export interface SystemBackupData {
 }
 
 export async function fetchSystemData(): Promise<SystemBackupData> {
-  const [
-    booksRes,
-    vatTuRes,
-    muonTraRes,
-    hoatDongRes,
-    baoRes,
-    capPhatBaoRes,
-    phatThanhRes,
-  ] = await Promise.all([
-    db.from("books").select("*"),
-    db.from("vat_tu").select("*"),
-    db.from("muon_tra").select("*"),
-    db.from("hoat_dong").select("*"),
-    db.from("bao").select("*"),
-    db.from("cap_phat_bao").select("*"),
-    db.from("phat_thanh").select("*"),
-  ]);
+  const [booksRes, vatTuRes, muonTraRes, hoatDongRes, baoRes, capPhatBaoRes, phatThanhRes] =
+    await Promise.all([
+      db.from("books").select("*"),
+      db.from("vat_tu").select("*"),
+      db.from("muon_tra").select("*"),
+      db.from("hoat_dong").select("*"),
+      db.from("bao").select("*"),
+      db.from("cap_phat_bao").select("*"),
+      db.from("phat_thanh").select("*"),
+    ]);
 
   if (booksRes.error) throw booksRes.error;
   if (vatTuRes.error) throw vatTuRes.error;
@@ -61,7 +54,8 @@ export async function fetchSystemData(): Promise<SystemBackupData> {
 }
 
 export function exportBackupToJSON(backupData: SystemBackupData, customFileName?: string) {
-  const filename = customFileName || `backup-he-thong-phong-hcm-${format(new Date(), "yyyy-MM-dd_HH-mm")}.json`;
+  const filename =
+    customFileName || `backup-he-thong-phong-hcm-${format(new Date(), "yyyy-MM-dd_HH-mm")}.json`;
   const jsonStr = JSON.stringify(backupData, null, 2);
   const blob = new Blob([jsonStr], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -75,7 +69,8 @@ export function exportBackupToJSON(backupData: SystemBackupData, customFileName?
 }
 
 export function exportBackupToExcel(backupData: SystemBackupData, customFileName?: string) {
-  const filename = customFileName || `backup-he-thong-phong-hcm-${format(new Date(), "yyyy-MM-dd_HH-mm")}`;
+  const filename =
+    customFileName || `backup-he-thong-phong-hcm-${format(new Date(), "yyyy-MM-dd_HH-mm")}`;
   const wb = XLSX.utils.book_new();
 
   const sheetMappings: { key: keyof SystemBackupData["tables"]; sheetName: string }[] = [
@@ -106,14 +101,18 @@ export function exportBackupToExcel(backupData: SystemBackupData, customFileName
       return cleanedRow;
     });
 
-    const ws = XLSX.utils.json_to_sheet(cleanedRows.length > 0 ? cleanedRows : [{ Status: "Chưa có dữ liệu" }]);
+    const ws = XLSX.utils.json_to_sheet(
+      cleanedRows.length > 0 ? cleanedRows : [{ Status: "Chưa có dữ liệu" }],
+    );
     XLSX.utils.book_append_sheet(wb, ws, sheetName);
   });
 
   XLSX.writeFile(wb, `${filename}.xlsx`);
 }
 
-export async function restoreSystemBackup(backupData: SystemBackupData): Promise<{ restoredCount: number }> {
+export async function restoreSystemBackup(
+  backupData: SystemBackupData,
+): Promise<{ restoredCount: number }> {
   if (!backupData.tables) {
     throw new Error("File backup không hợp lệ hoặc thiếu cấu trúc 'tables'");
   }

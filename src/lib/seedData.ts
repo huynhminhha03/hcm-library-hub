@@ -78,10 +78,16 @@ export async function seedSampleData() {
     const { error: errCapPhat } = await db.from("cap_phat_bao").insert(sampleCapPhatBao);
     if (errCapPhat) console.error("Lỗi seed cấp phát báo:", errCapPhat);
 
+    // 2b. Seed Vi Tri
+    const { INITIAL_VI_TRI_DATA } = await import("@/lib/db");
+    const { error: errViTri } = await db.from("vi_tri").upsert(INITIAL_VI_TRI_DATA, { onConflict: "id" });
+    if (errViTri) console.error("Lỗi seed vị trí:", errViTri);
+
     // 3. Seed Books (Đăng ký sách)
     const sampleBooks = [
       {
         stt: 1,
+        ma_so_sach: "MS-001",
         ngay_vao_so: "2024-01-15",
         tac_gia: "Hồ Chí Minh",
         ten_sach: "Hồ Chí Minh toàn tập - Tập 1",
@@ -90,10 +96,12 @@ export async function seedSampleData() {
         so_luong_kho: "16x24 cm",
         so_luong_trang: 650,
         tien: 250000,
+        vi_tri: "Kệ Bác Hồ",
         ghi_chu: "Sách quý, bài trí tại tủ sách truyền thống",
       },
       {
         stt: 2,
+        ma_so_sach: "MS-002",
         ngay_vao_so: "2024-02-10",
         tac_gia: "Hồ Chí Minh",
         ten_sach: "Nhật ký trong tù",
@@ -102,10 +110,12 @@ export async function seedSampleData() {
         so_luong_kho: "13x19 cm",
         so_luong_trang: 240,
         tien: 95000,
+        vi_tri: "Tủ 1 - Tầng 1",
         ghi_chu: "Phục vụ đọc tại chỗ và nghiên cứu",
       },
       {
         stt: 3,
+        ma_so_sach: "MS-003",
         ngay_vao_so: "2024-03-05",
         tac_gia: "Viện Lịch sử Quân sự",
         ten_sach: "Bác Hồ với lực lượng vũ trang nhân dân",
@@ -114,10 +124,12 @@ export async function seedSampleData() {
         so_luong_kho: "14.5x20.5 cm",
         so_luong_trang: 480,
         tien: 180000,
+        vi_tri: "Tủ sách Truyền thống",
         ghi_chu: "Tài liệu sinh hoạt chính trị truyền thống",
       },
       {
         stt: 4,
+        ma_so_sach: "MS-004",
         ngay_vao_so: "2024-04-12",
         tac_gia: "Nhiều tác giả",
         ten_sach: "Đại tướng Võ Nguyên Giáp - Danh tướng thời đại",
@@ -126,10 +138,12 @@ export async function seedSampleData() {
         so_luong_kho: "16x24 cm",
         so_luong_trang: 520,
         tien: 210000,
+        vi_tri: "Tủ 1 - Tầng 2",
         ghi_chu: "Sách tham khảo lịch sử quân sự",
       },
       {
         stt: 5,
+        ma_so_sach: "MS-005",
         ngay_vao_so: "2024-05-19",
         tac_gia: "Bộ Quốc phòng",
         ten_sach: "Lịch sử Quân đội Nhân dân Việt Nam (1944-2024)",
@@ -138,6 +152,7 @@ export async function seedSampleData() {
         so_luong_kho: "19x27 cm",
         so_luong_trang: 890,
         tien: 350000,
+        vi_tri: "Tủ 2 - Tầng 1",
         ghi_chu: "Bổ sung dịp kỷ niệm ngày 19/5",
       },
     ];
@@ -156,9 +171,7 @@ export async function seedSampleData() {
         nam_nhan: 2022,
         nien_han: 20,
         don_vi_nhan: "c1",
-        lich_su_cap_phat: [
-          { don_vi: "c1", ngay_thay_doi: "15/01/2022 08:00" },
-        ],
+        lich_su_cap_phat: [{ don_vi: "c1", ngay_thay_doi: "15/01/2022 08:00" }],
         ghi_chu: "Đặt tại vị trí trang trọng giữa Phòng Hồ Chí Minh",
       },
       {
@@ -185,9 +198,7 @@ export async function seedSampleData() {
         nam_nhan: 2023,
         nien_han: 10,
         don_vi_nhan: "c2",
-        lich_su_cap_phat: [
-          { don_vi: "c2", ngay_thay_doi: "01/03/2023 10:00" },
-        ],
+        lich_su_cap_phat: [{ don_vi: "c2", ngay_thay_doi: "01/03/2023 10:00" }],
         ghi_chu: "Phục vụ cán bộ chiến sĩ đọc sách, học tập",
       },
       {
@@ -215,9 +226,7 @@ export async function seedSampleData() {
         nam_nhan: 2020,
         nien_han: 5,
         don_vi_nhan: "c1",
-        lich_su_cap_phat: [
-          { don_vi: "c1", ngay_thay_doi: "05/05/2020 07:30" },
-        ],
+        lich_su_cap_phat: [{ don_vi: "c1", ngay_thay_doi: "05/05/2020 07:30" }],
         ghi_chu: "Phát thanh tin tức buổi sáng và buổi chiều",
       },
     ];
@@ -229,8 +238,10 @@ export async function seedSampleData() {
     const sampleMuonTra = [
       {
         stt: 1,
+        ma_the: "TM-001",
         ho_ten: "Trung úy Nguyễn Văn An",
         ten_sach: "Hồ Chí Minh toàn tập - Tập 1",
+        ma_so_sach: "MS-001",
         thoi_gian_muon: "2024-06-01",
         thoi_gian_tra: "2024-06-10",
         ky_ten: "An",
@@ -238,8 +249,10 @@ export async function seedSampleData() {
       },
       {
         stt: 2,
+        ma_the: "TM-002",
         ho_ten: "Đại úy Trần Thị Bình",
         ten_sach: "Nhật ký trong tù",
+        ma_so_sach: "MS-002",
         thoi_gian_muon: "2024-06-15",
         thoi_gian_tra: null,
         ky_ten: "Bình",
@@ -247,8 +260,10 @@ export async function seedSampleData() {
       },
       {
         stt: 3,
+        ma_the: "TM-003",
         ho_ten: "Thiếu úy Lê Hoàng Cường",
         ten_sach: "Bác Hồ với lực lượng vũ trang nhân dân",
+        ma_so_sach: "MS-003",
         thoi_gian_muon: "2024-07-01",
         thoi_gian_tra: null,
         ky_ten: "Cường",
@@ -256,8 +271,10 @@ export async function seedSampleData() {
       },
       {
         stt: 4,
+        ma_the: "TM-004",
         ho_ten: "Thượng úy Phạm Minh Đức",
         ten_sach: "Đại tướng Võ Nguyên Giáp",
+        ma_so_sach: "MS-004",
         thoi_gian_muon: "2024-05-20",
         thoi_gian_tra: "2024-05-28",
         ky_ten: "Đức",
