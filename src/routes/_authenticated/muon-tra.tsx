@@ -69,10 +69,15 @@ import {
   LayoutGrid,
   Calendar,
   CreditCard,
+  QrCode,
+  ScanLine,
 } from "lucide-react";
 import { exportToExcel, parseExcelDate } from "@/lib/excel";
 import { ExcelImportDialog, ColumnDef } from "@/components/excel-import-dialog";
 import { ExcelMuonTraDialog } from "@/components/excel-muon-tra-dialog";
+import { BookQrScannerDialog } from "@/components/book-qr-scanner-dialog";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { BookLookupItem, findBookByScannedValue } from "@/lib/book-qr";
 import { createFileRoute } from "@tanstack/react-router";
 import { format, startOfWeek, endOfWeek, isWithinInterval, parseISO } from "date-fns";
 
@@ -108,8 +113,12 @@ function generateMaThe(stt: number): string {
 
 function MuonTraPage() {
   const qc = useQueryClient();
+  const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
   const [openExcelDialog, setOpenExcelDialog] = useState(false);
+  const [mobileScannerOpen, setMobileScannerOpen] = useState(false);
+  const [editDialogScannerOpen, setEditDialogScannerOpen] = useState(false);
+  const [pendingScannedBook, setPendingScannedBook] = useState<BookLookupItem | null>(null);
   const [editing, setEditing] = useState<Partial<M> | null>(null);
   const [bookPopoverOpen, setBookPopoverOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
@@ -136,18 +145,10 @@ function MuonTraPage() {
     queryFn: async () => {
       const { data, error } = await db
         .from("books")
-        .select("id, ten_sach, tac_gia, ma_so_sach, vi_tri")
+        .select("id, ten_sach, tac_gia, ma_so_sach, barcode, vi_tri")
         .order("ten_sach");
       if (error) return [];
-      return (
-        (data as {
-          id: string;
-          ten_sach: string;
-          tac_gia: string | null;
-          ma_so_sach: string | null;
-          vi_tri: string | null;
-        }[]) || []
-      );
+      return (data as unknown as BookLookupItem[]) || [];
     },
   });
 
@@ -325,7 +326,7 @@ function MuonTraPage() {
     { key: "ghi_chu", label: "Ghi chú", aliases: ["Ghi chú"] },
   ];
 
-  async function handleImportMuonTra(importedRows: Record<string, any>[]) {
+  async function handleImportMuonTra(importedRows: Record<string, unknown>[]) {
     const currentMaxStt = rows.reduce((max, r) => Math.max(max, r.stt || 0), 0);
     const toInsert = importedRows.map((r, idx) => ({
       stt: r.stt ? Number(r.stt) : currentMaxStt + idx + 1,
@@ -339,6 +340,31 @@ function MuonTraPage() {
     const { error } = await db.from("muon_tra").insert(toInsert);
     if (error) throw error;
     qc.invalidateQueries({ queryKey: ["muon_tra"] });
+  }
+
+  function handleMobileQuickScan(rawValue: string) {
+    const { book, extractedCode } = findBookByScannedValue(registeredBooks, rawValue);
+    if (!book) {
+      toast.error(`Không tìm thấy sách có mã "${extractedCode}" trong danh mục.`);
+      return;
+    }
+    setPendingScannedBook(book);
+    setOpenExcelDialog(true);
+    toast.success(`Đã quét sách: ${book.ten_sach}`);
+  }
+
+  function handleEditDialogScan(rawValue: string) {
+    const { book, extractedCode } = findBookByScannedValue(registeredBooks, rawValue);
+    if (!book) {
+      toast.error(`Không tìm thấy sách có mã "${extractedCode}" trong danh mục.`);
+      return;
+    }
+    setEditing((prev) => ({
+      ...prev,
+      ten_sach: book.ten_sach,
+      ma_so_sach: book.ma_so_sach || null,
+    }));
+    toast.success(`Đã chọn sách: ${book.ten_sach}`);
   }
 
   return (
@@ -371,6 +397,16 @@ function MuonTraPage() {
             <FileDown className="mr-2 h-4 w-4 text-emerald-600" />
             Xuất Excel
           </Button>
+          {isMobile && (
+            <Button
+              variant="outline"
+              onClick={() => setMobileScannerOpen(true)}
+              className="border-primary/40 bg-primary/5 text-primary hover:bg-primary/10 shadow-sm"
+            >
+              <QrCode className="mr-2 h-4 w-4" />
+              Quét QR
+            </Button>
+          )}
           <Button
             onClick={() => setOpenExcelDialog(true)}
             className="shadow-md bg-primary text-primary-foreground"
@@ -385,6 +421,14 @@ function MuonTraPage() {
             registeredBooks={registeredBooks}
             onSuccess={() => qc.invalidateQueries({ queryKey: ["muon_tra"] })}
             existingRows={rows}
+            initialScannedBook={pendingScannedBook}
+            onConsumeInitialScannedBook={() => setPendingScannedBook(null)}
+          />
+
+          <BookQrScannerDialog
+            open={mobileScannerOpen}
+            onOpenChange={setMobileScannerOpen}
+            onScanned={handleMobileQuickScan}
           />
 
           <Dialog
@@ -430,12 +474,26 @@ function MuonTraPage() {
 
                 {/* Searchable Combobox Dropdown for Book Selection */}
                 <div className="space-y-1">
-                  <Label className="flex items-center justify-between">
-                    <span>Tên sách *</span>
-                    <span className="text-[11px] text-muted-foreground font-normal">
-                      Chọn từ danh mục sách
-                    </span>
-                  </Label>
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="flex items-center justify-between flex-1">
+                      <span>Tên sách *</span>
+                      <span className="text-[11px] text-muted-foreground font-normal">
+                        Chọn từ danh mục sách
+                      </span>
+                    </Label>
+                    {isMobile && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2 text-xs border-primary/40 text-primary"
+                        onClick={() => setEditDialogScannerOpen(true)}
+                      >
+                        <ScanLine className="mr-1 h-3.5 w-3.5" />
+                        Quét QR
+                      </Button>
+                    )}
+                  </div>
 
                   <Popover open={bookPopoverOpen} onOpenChange={setBookPopoverOpen}>
                     <PopoverTrigger asChild>
@@ -456,7 +514,7 @@ function MuonTraPage() {
                         <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                       </Button>
                     </PopoverTrigger>
-                    <PopoverContent className="w-[380px] p-0" align="start">
+                    <PopoverContent className="w-[min(380px,calc(100vw-3rem))] p-0" align="start">
                       <Command>
                         <CommandInput placeholder="Gõ Mã số sách để tìm (vd: MS-001, MS-002)..." />
                         <CommandList className="max-h-[260px] overflow-y-auto">
@@ -467,7 +525,7 @@ function MuonTraPage() {
                             {registeredBooks.map((b) => (
                               <CommandItem
                                 key={b.id}
-                                value={b.ma_so_sach || b.ten_sach}
+                                value={`${b.ma_so_sach || ""} ${b.ten_sach} ${b.barcode || ""}`.trim()}
                                 onSelect={() => {
                                   setEditing({
                                     ...editing,
@@ -490,13 +548,17 @@ function MuonTraPage() {
                                   <div className="flex items-center gap-2 text-xs text-muted-foreground truncate">
                                     {b.tac_gia && <span>Tác giả: {b.tac_gia}</span>}
                                     {b.vi_tri && (
-                                      <span className="text-primary font-medium">📍 {b.vi_tri}</span>
+                                      <span className="text-primary font-medium">
+                                        📍 {b.vi_tri}
+                                      </span>
                                     )}
                                   </div>
                                 </div>
                                 <Check
                                   className={`h-4 w-4 shrink-0 text-primary ${
-                                    editing?.ma_so_sach === b.ma_so_sach ? "opacity-100" : "opacity-0"
+                                    editing?.ma_so_sach === b.ma_so_sach
+                                      ? "opacity-100"
+                                      : "opacity-0"
                                   }`}
                                 />
                               </CommandItem>
@@ -556,6 +618,12 @@ function MuonTraPage() {
               </DialogFooter>
             </DialogContent>
           </Dialog>
+
+          <BookQrScannerDialog
+            open={editDialogScannerOpen}
+            onOpenChange={setEditDialogScannerOpen}
+            onScanned={handleEditDialogScan}
+          />
         </div>
       </div>
 
