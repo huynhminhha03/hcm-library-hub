@@ -171,7 +171,11 @@ function SachPage() {
   const isBookBorrowed = (b: Book): boolean => {
     if (b.ma_so_sach && currentlyBorrowedMap.codeSet.has(b.ma_so_sach.trim().toLowerCase()))
       return true;
-    if (!b.ma_so_sach && b.ten_sach && currentlyBorrowedMap.titleSet.has(b.ten_sach.trim().toLowerCase()))
+    if (
+      !b.ma_so_sach &&
+      b.ten_sach &&
+      currentlyBorrowedMap.titleSet.has(b.ten_sach.trim().toLowerCase())
+    )
       return true;
     return false;
   };
@@ -228,7 +232,16 @@ function SachPage() {
 
       return true;
     });
-  }, [books, search, selectedYear, selectedViTri, statusFilter, startDate, endDate, currentlyBorrowedMap]);
+  }, [
+    books,
+    search,
+    selectedYear,
+    selectedViTri,
+    statusFilter,
+    startDate,
+    endDate,
+    currentlyBorrowedMap,
+  ]);
 
   // Summary Metrics
   const metrics = useMemo(() => {
@@ -535,7 +548,7 @@ function SachPage() {
                   {editing?.id ? "Sửa thông tin sách" : "Thêm sách mới vào sổ"}
                 </DialogTitle>
               </DialogHeader>
-              <div className="grid grid-cols-2 gap-3 py-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 py-2">
                 <div className="space-y-1.5">
                   <Label>
                     Mã số sách <span className="text-destructive">*</span>
@@ -587,7 +600,7 @@ function SachPage() {
                     <strong>V</strong>.
                   </p>
                 </div>
-                <div className="col-span-2 space-y-1.5">
+                <div className="sm:col-span-2 space-y-1.5">
                   <Label>
                     Tên sách <span className="text-destructive">*</span>
                   </Label>
@@ -671,7 +684,7 @@ function SachPage() {
                     Ghi giá chứng từ. Sách không giá/ấn phẩm quý ghi giá trong [ ].
                   </p>
                 </div>
-                <div className="col-span-2 space-y-1.5">
+                <div className="sm:col-span-2 space-y-1.5">
                   <Label className="flex items-center gap-1.5 font-medium">
                     <MapPin className="h-4 w-4 text-primary" />
                     Vị trí lưu trữ (Kệ/Tủ)
@@ -684,7 +697,7 @@ function SachPage() {
                     Có thể chọn hoặc Thêm / Sửa / Xoá các vị trí trực tiếp trong menu dropdown này.
                   </p>
                 </div>
-                <div className="col-span-2 space-y-1.5">
+                <div className="sm:col-span-2 space-y-1.5">
                   <Label>Ghi chú</Label>
                   <Textarea
                     rows={2}
@@ -861,10 +874,10 @@ function SachPage() {
       </div>
 
       {/* Filter and View Switcher Bar */}
-      <Card className="p-4 bg-card border shadow-sm">
+      <Card className="p-3 sm:p-4 bg-card border shadow-sm">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap gap-2.5 items-center flex-1">
-            <div className="relative flex-1 min-w-[220px]">
+          <div className="flex flex-wrap gap-2.5 items-center flex-1 min-w-0">
+            <div className="relative flex-1 min-w-0 w-full sm:w-auto sm:min-w-[220px]">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Tìm theo mã số, barcode, tên sách, tác giả, nơi xuất bản, vị trí..."
@@ -882,7 +895,7 @@ function SachPage() {
               )}
             </div>
 
-            <div className="w-[160px]">
+            <div className="w-[calc(50%-0.3125rem)] sm:w-[160px]">
               <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as any)}>
                 <SelectTrigger className="bg-background">
                   <SelectValue placeholder="Trạng thái" />
@@ -895,7 +908,7 @@ function SachPage() {
               </Select>
             </div>
 
-            <div className="w-[160px]">
+            <div className="w-[calc(50%-0.3125rem)] sm:w-[160px]">
               <Select value={selectedViTri} onValueChange={setSelectedViTri}>
                 <SelectTrigger className="bg-background">
                   <SelectValue placeholder="Vị trí lưu trữ" />
@@ -912,7 +925,7 @@ function SachPage() {
               </Select>
             </div>
 
-            <div className="w-[140px]">
+            <div className="w-full sm:w-[140px]">
               <Select value={selectedYear} onValueChange={setSelectedYear}>
                 <SelectTrigger className="bg-background">
                   <SelectValue placeholder="Năm xuất bản" />
@@ -928,21 +941,25 @@ function SachPage() {
               </Select>
             </div>
 
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span>Từ:</span>
-              <Input
-                type="date"
-                className="w-[140px] h-9 bg-background text-xs"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-              />
-              <span>Đến:</span>
-              <Input
-                type="date"
-                className="w-[140px] h-9 bg-background text-xs"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-              />
+            <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 text-xs text-muted-foreground w-full sm:w-auto">
+              <div className="flex items-center gap-1.5">
+                <span className="shrink-0">Từ:</span>
+                <Input
+                  type="date"
+                  className="w-full sm:w-[140px] h-9 bg-background text-xs"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="shrink-0">Đến:</span>
+                <Input
+                  type="date"
+                  className="w-full sm:w-[140px] h-9 bg-background text-xs"
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                />
+              </div>
             </div>
 
             {hasFilter && (

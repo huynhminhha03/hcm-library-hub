@@ -70,7 +70,7 @@ export function UnitTreeSelect({
             {value.length === 0 ? (
               <span className="text-muted-foreground text-sm">{placeholder}</span>
             ) : (
-              <div className="flex flex-wrap gap-1 max-w-[280px] sm:max-w-full">
+              <div className="flex flex-wrap gap-1 max-w-full">
                 {value.map((item, idx) => (
                   <Badge key={idx} variant="secondary" className="text-xs font-normal">
                     {item}
@@ -82,7 +82,7 @@ export function UnitTreeSelect({
           <ChevronDown className="h-4 w-4 shrink-0 opacity-50 ml-2" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[320px] p-0" align="start">
+      <PopoverContent className="w-[min(320px,calc(100vw-2rem))] p-0" align="start">
         {/* Header & Controls */}
         <div className="p-2 border-b flex items-center justify-between bg-muted/40">
           <span className="text-xs font-semibold text-muted-foreground">

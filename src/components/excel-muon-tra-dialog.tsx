@@ -65,8 +65,8 @@ interface ExcelMuonTraDialogProps {
   registeredBooks: BookLookupItem[];
   onSuccess: () => void;
   existingRows?: { stt: number }[];
-  initialScannedBook?: BookLookupItem | null;
-  onConsumeInitialScannedBook?: () => void;
+  initialScannedBooks?: BookLookupItem[];
+  onConsumeInitialScannedBooks?: () => void;
 }
 
 function ExcelBookPicker({
@@ -167,13 +167,13 @@ export function ExcelMuonTraDialog({
   registeredBooks = [],
   onSuccess,
   existingRows = [],
-  initialScannedBook = null,
-  onConsumeInitialScannedBook,
+  initialScannedBooks,
+  onConsumeInitialScannedBooks,
 }: ExcelMuonTraDialogProps) {
   const isMobile = useIsMobile();
   const today = format(new Date(), "yyyy-MM-dd");
-  const onConsumeRef = useRef(onConsumeInitialScannedBook);
-  onConsumeRef.current = onConsumeInitialScannedBook;
+  const onConsumeRef = useRef(onConsumeInitialScannedBooks);
+  onConsumeRef.current = onConsumeInitialScannedBooks;
 
   const createDefaultRow = useCallback(
     (book?: BookLookupItem | null, isBookAssigned = false): ExcelRowItem => {
@@ -201,16 +201,16 @@ export function ExcelMuonTraDialog({
   ]);
   const [scannerOpen, setScannerOpen] = useState(false);
 
-  // Apply book scanned from parent view when dialog opens
+  // Apply book(s) scanned from parent view when dialog opens
   useEffect(() => {
-    if (!open || !initialScannedBook) return;
-    setRows([createDefaultRow(initialScannedBook, true)]);
+    if (!open || !initialScannedBooks || initialScannedBooks.length === 0) return;
+    setRows(initialScannedBooks.map((book) => createDefaultRow(book, true)));
     onConsumeRef.current?.();
-  }, [open, initialScannedBook, createDefaultRow]);
+  }, [open, initialScannedBooks, createDefaultRow]);
 
   // Keep mobile dialog clean with 1 initial row if untouched
   useEffect(() => {
-    if (!open || !isMobile || initialScannedBook) return;
+    if (!open || !isMobile || (initialScannedBooks && initialScannedBooks.length > 0)) return;
     setRows((prev) => {
       const allUntouched = prev.every(
         (r) => !r.ho_ten.trim() && !r.ma_the?.trim() && !r.ghi_chu.trim() && !r.isBookAssigned,
@@ -220,37 +220,51 @@ export function ExcelMuonTraDialog({
       }
       return prev;
     });
-  }, [open, isMobile, initialScannedBook, createDefaultRow]);
+  }, [open, isMobile, initialScannedBooks, createDefaultRow]);
 
-  const handleScannedBook = (rawValue: string) => {
-    const { book, extractedCode } = findBookByScannedValue(registeredBooks, rawValue);
+  const handleScannedBooks = (rawValues: string[]) => {
+    const foundBooks: BookLookupItem[] = [];
+    const missingCodes: string[] = [];
 
-    if (!book) {
-      toast.error(`Không tìm thấy sách có mã "${extractedCode}" trong danh mục.`);
-      return;
-    }
-
-    setRows((prev) => {
-      const emptyIndex = prev.findIndex((row) => !row.ho_ten.trim() && !row.isBookAssigned);
-
-      if (emptyIndex === -1) {
-        return [...prev, createDefaultRow(book, true)];
+    rawValues.forEach((rawValue) => {
+      const { book, extractedCode } = findBookByScannedValue(registeredBooks, rawValue);
+      if (book) {
+        foundBooks.push(book);
+      } else if (extractedCode) {
+        missingCodes.push(extractedCode);
       }
-
-      return prev.map((row, index) =>
-        index === emptyIndex
-          ? {
-              ...row,
-              book_id: book.id,
-              ten_sach: book.ten_sach,
-              ma_so_sach: book.ma_so_sach || undefined,
-              isBookAssigned: true,
-            }
-          : row,
-      );
     });
 
-    toast.success(`Đã thêm sách: ${book.ten_sach}`);
+    if (missingCodes.length > 0) {
+      toast.error(`Không tìm thấy sách có mã: ${missingCodes.join(", ")}`);
+    }
+
+    if (foundBooks.length === 0) return;
+
+    setRows((prev) => {
+      const next = [...prev];
+      foundBooks.forEach((book) => {
+        const emptyIndex = next.findIndex((row) => !row.ho_ten.trim() && !row.isBookAssigned);
+        if (emptyIndex === -1) {
+          next.push(createDefaultRow(book, true));
+        } else {
+          next[emptyIndex] = {
+            ...next[emptyIndex],
+            book_id: book.id,
+            ten_sach: book.ten_sach,
+            ma_so_sach: book.ma_so_sach || undefined,
+            isBookAssigned: true,
+          };
+        }
+      });
+      return next;
+    });
+
+    if (foundBooks.length === 1) {
+      toast.success(`Đã thêm sách: ${foundBooks[0].ten_sach}`);
+    } else {
+      toast.success(`Đã thêm ${foundBooks.length} cuốn sách vào danh sách`);
+    }
   };
 
   // Add a new blank row
@@ -688,7 +702,22 @@ export function ExcelMuonTraDialog({
       <BookQrScannerDialog
         open={scannerOpen}
         onOpenChange={setScannerOpen}
-        onScanned={handleScannedBook}
+        allowBatchToggle
+        onScanned={(code) => handleScannedBooks([code])}
+        onBatchScanned={handleScannedBooks}
+        resolveLabel={(code) => {
+          const { book, extractedCode } = findBookByScannedValue(registeredBooks, code);
+          return book
+            ? {
+                label: book.ten_sach,
+                sublabel: book.ma_so_sach ? `Mã: ${book.ma_so_sach}` : undefined,
+                valid: true,
+              }
+            : {
+                label: `Không tìm thấy (${extractedCode})`,
+                valid: false,
+              };
+        }}
       />
     </Dialog>
   );

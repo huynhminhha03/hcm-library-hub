@@ -146,10 +146,10 @@ export function ExcelHoatDongDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-6xl max-h-[90vh] flex flex-col p-0">
-        <DialogHeader className="p-5 pb-3 border-b">
-          <DialogTitle className="text-xl font-bold flex items-center gap-2 text-primary">
-            <FileSpreadsheet className="h-5 w-5" />
-            Thêm Hoạt Động Phòng Hàng Loạt (Dạng Excel Nằm Ngang)
+        <DialogHeader className="p-4 sm:p-5 pb-3 border-b">
+          <DialogTitle className="text-base sm:text-xl font-bold flex items-center gap-2 text-primary pr-6">
+            <FileSpreadsheet className="h-5 w-5 shrink-0" />
+            <span>Thêm Hoạt Động Phòng Hàng Loạt (Dạng Excel Nằm Ngang)</span>
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
             Nhập nhanh danh sách các hoạt động phòng với đầy đủ ngày diễn ra, khung giờ, quân số và
@@ -158,7 +158,7 @@ export function ExcelHoatDongDialog({
         </DialogHeader>
 
         {/* Excel Spreadsheet View */}
-        <div className="flex-1 overflow-auto p-5">
+        <div className="flex-1 overflow-auto p-3 sm:p-5">
           <div className="border rounded-md shadow-xs bg-background">
             <Table>
               <TableHeader className="bg-muted/50">

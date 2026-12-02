@@ -223,10 +223,10 @@ function BaoPage() {
       </div>
 
       {/* Filter Bar */}
-      <Card className="p-4 space-y-3 bg-muted/40">
+      <Card className="p-3 sm:p-4 space-y-3 bg-muted/40">
         <div className="flex flex-wrap gap-3 items-center justify-between">
-          <div className="flex flex-wrap gap-2 items-center flex-1 min-w-[280px]">
-            <div className="relative flex-1 min-w-[200px]">
+          <div className="flex flex-wrap gap-2 items-center flex-1 min-w-0">
+            <div className="relative flex-1 min-w-0 w-full sm:w-auto sm:min-w-[200px]">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Tìm kiếm tên báo..."

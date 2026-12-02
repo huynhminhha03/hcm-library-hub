@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { db } from "@/lib/db";
 import { Button } from "@/components/ui/button";
@@ -71,11 +71,16 @@ import {
   CreditCard,
   QrCode,
   ScanLine,
+  Layers,
+  Users,
 } from "lucide-react";
 import { exportToExcel, parseExcelDate } from "@/lib/excel";
 import { ExcelImportDialog, ColumnDef } from "@/components/excel-import-dialog";
 import { ExcelMuonTraDialog } from "@/components/excel-muon-tra-dialog";
 import { BookQrScannerDialog } from "@/components/book-qr-scanner-dialog";
+import { MuonNhieuSachTab } from "@/components/muon-nhieu-sach-tab";
+import { QuetHangLoatMuonTraTab } from "@/components/quet-hang-loat-muon-tra-tab";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { BookLookupItem, findBookByScannedValue } from "@/lib/book-qr";
 import { createFileRoute } from "@tanstack/react-router";
@@ -114,14 +119,22 @@ function generateMaThe(stt: number): string {
 function MuonTraPage() {
   const qc = useQueryClient();
   const isMobile = useIsMobile();
+  const [activeTab, setActiveTab] = useState("list");
   const [open, setOpen] = useState(false);
   const [openExcelDialog, setOpenExcelDialog] = useState(false);
   const [mobileScannerOpen, setMobileScannerOpen] = useState(false);
   const [editDialogScannerOpen, setEditDialogScannerOpen] = useState(false);
-  const [pendingScannedBook, setPendingScannedBook] = useState<BookLookupItem | null>(null);
+  const [pendingScannedBooks, setPendingScannedBooks] = useState<BookLookupItem[]>([]);
   const [editing, setEditing] = useState<Partial<M> | null>(null);
   const [bookPopoverOpen, setBookPopoverOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
+  const hasManuallyChangedViewRef = useRef(false);
+
+  useEffect(() => {
+    if (isMobile && !hasManuallyChangedViewRef.current) {
+      setViewMode("cards");
+    }
+  }, [isMobile]);
 
   // Filter states
   const [search, setSearch] = useState("");
@@ -342,15 +355,39 @@ function MuonTraPage() {
     qc.invalidateQueries({ queryKey: ["muon_tra"] });
   }
 
-  function handleMobileQuickScan(rawValue: string) {
-    const { book, extractedCode } = findBookByScannedValue(registeredBooks, rawValue);
-    if (!book) {
-      toast.error(`Không tìm thấy sách có mã "${extractedCode}" trong danh mục.`);
-      return;
+  function handleMobileQuickScans(rawValues: string[]) {
+    const found: BookLookupItem[] = [];
+    const missing: string[] = [];
+
+    rawValues.forEach((rawValue) => {
+      const { book, extractedCode } = findBookByScannedValue(registeredBooks, rawValue);
+      if (book) {
+        found.push(book);
+      } else if (extractedCode) {
+        missing.push(extractedCode);
+      }
+    });
+
+    if (missing.length > 0) {
+      toast.error(`Không tìm thấy sách có mã: ${missing.join(", ")}`);
     }
-    setPendingScannedBook(book);
+    if (found.length === 0) return;
+
+    setPendingScannedBooks(found);
     setOpenExcelDialog(true);
-    toast.success(`Đã quét sách: ${book.ten_sach}`);
+    toast.success(
+      found.length === 1
+        ? `Đã quét sách: ${found[0].ten_sach}`
+        : `Đã quét ${found.length} cuốn sách`,
+    );
+  }
+
+  async function markReturned(r: M) {
+    const todayStr = format(new Date(), "yyyy-MM-dd");
+    const { error } = await db.from("muon_tra").update({ thoi_gian_tra: todayStr }).eq("id", r.id);
+    if (error) return toast.error(error.message);
+    toast.success(`Đã xác nhận trả sách "${r.ten_sach}"`);
+    qc.invalidateQueries({ queryKey: ["muon_tra"] });
   }
 
   function handleEditDialogScan(rawValue: string) {
@@ -421,14 +458,29 @@ function MuonTraPage() {
             registeredBooks={registeredBooks}
             onSuccess={() => qc.invalidateQueries({ queryKey: ["muon_tra"] })}
             existingRows={rows}
-            initialScannedBook={pendingScannedBook}
-            onConsumeInitialScannedBook={() => setPendingScannedBook(null)}
+            initialScannedBooks={pendingScannedBooks}
+            onConsumeInitialScannedBooks={() => setPendingScannedBooks([])}
           />
 
           <BookQrScannerDialog
             open={mobileScannerOpen}
             onOpenChange={setMobileScannerOpen}
-            onScanned={handleMobileQuickScan}
+            allowBatchToggle
+            onScanned={(code) => handleMobileQuickScans([code])}
+            onBatchScanned={handleMobileQuickScans}
+            resolveLabel={(code) => {
+              const { book, extractedCode } = findBookByScannedValue(registeredBooks, code);
+              return book
+                ? {
+                    label: book.ten_sach,
+                    sublabel: book.ma_so_sach ? `Mã: ${book.ma_so_sach}` : undefined,
+                    valid: true,
+                  }
+                : {
+                    label: `Không tìm thấy (${extractedCode})`,
+                    valid: false,
+                  };
+            }}
           />
 
           <Dialog
@@ -627,430 +679,290 @@ function MuonTraPage() {
         </div>
       </div>
 
-      {/* Dynamic Summary Metrics */}
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Card className="bg-gradient-to-br from-primary/10 via-background to-background border-primary/20 shadow-sm">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-              Tổng lượt mượn
-            </CardTitle>
-            <BookOpen className="h-5 w-5 text-primary" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-extrabold text-foreground">{metrics.totalCount}</div>
-            <p className="text-xs text-muted-foreground mt-1">Lượt mượn trả đã chọn</p>
-          </CardContent>
-        </Card>
+      {/* Main Feature Tabs */}
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+        <TabsList className="grid grid-cols-1 sm:inline-flex w-full sm:w-auto h-auto gap-1 p-1">
+          <TabsTrigger
+            value="list"
+            className="text-xs sm:text-sm py-2 px-3 justify-start sm:justify-center"
+          >
+            <BookOpen className="mr-1.5 h-4 w-4 shrink-0" />
+            Sổ mượn - trả ({rows.length})
+          </TabsTrigger>
+          <TabsTrigger
+            value="multi-borrow"
+            className="text-xs sm:text-sm py-2 px-3 justify-start sm:justify-center"
+          >
+            <Users className="mr-1.5 h-4 w-4 shrink-0" />1 người mượn nhiều cuốn
+          </TabsTrigger>
+          <TabsTrigger
+            value="batch-scan"
+            className="text-xs sm:text-sm py-2 px-3 justify-start sm:justify-center"
+          >
+            <Layers className="mr-1.5 h-4 w-4 shrink-0" />
+            Quét hàng loạt Mượn / Trả
+          </TabsTrigger>
+        </TabsList>
 
-        <Card className="bg-gradient-to-br from-amber-500/10 via-background to-background border-amber-500/20 shadow-sm">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-              Đang mượn
-            </CardTitle>
-            <Clock className="h-5 w-5 text-amber-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-extrabold text-amber-700">
-              {metrics.borrowingCount} cuốn
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">Chưa hoàn trả lại thư viện</p>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-gradient-to-br from-emerald-500/10 via-background to-background border-emerald-500/20 shadow-sm">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-              Đã trả
-            </CardTitle>
-            <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-extrabold text-emerald-700">
-              {metrics.returnedCount} cuốn
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">Đã trả về kệ sách</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Filter and View Switcher Bar */}
-      <Card className="p-4 bg-card border shadow-sm">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap gap-2.5 items-center flex-1 min-w-[280px]">
-            {/* Quick Time Filter Buttons with High Contrast Active State */}
-            <div className="flex items-center rounded-lg border bg-muted/60 p-1 gap-1">
-              <Button
-                variant={timeFilter === "all" ? "default" : "ghost"}
-                size="sm"
-                className="h-7 px-3 text-xs font-semibold"
-                onClick={() => setTimeFilter("all")}
-              >
-                Tất cả
-              </Button>
-              <Button
-                variant={timeFilter === "day" ? "default" : "ghost"}
-                size="sm"
-                className="h-7 px-3 text-xs font-semibold"
-                onClick={() => setTimeFilter("day")}
-              >
-                Hôm nay
-              </Button>
-              <Button
-                variant={timeFilter === "week" ? "default" : "ghost"}
-                size="sm"
-                className="h-7 px-3 text-xs font-semibold"
-                onClick={() => setTimeFilter("week")}
-              >
-                Tuần này
-              </Button>
-              <Button
-                variant={timeFilter === "month" ? "default" : "ghost"}
-                size="sm"
-                className="h-7 px-3 text-xs font-semibold"
-                onClick={() => setTimeFilter("month")}
-              >
-                Tháng này
-              </Button>
-            </div>
-
-            <div className="relative flex-1 min-w-[180px]">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Tìm mã thẻ, người mượn, mã sách, tên sách..."
-                className="pl-9 pr-8 bg-background h-9 text-xs"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-              {search && (
-                <button
-                  onClick={() => setSearch("")}
-                  className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
-            </div>
-
-            <div className="w-[140px]">
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger className="bg-background h-9 text-xs">
-                  <SelectValue placeholder="Trạng thái" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Tất cả trạng thái</SelectItem>
-                  <SelectItem value="borrowing">Đang mượn</SelectItem>
-                  <SelectItem value="returned">Đã trả</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span>Từ ngày:</span>
-              <Input
-                type="date"
-                className="w-[135px] h-9 bg-background text-xs"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-              />
-              <span>Đến:</span>
-              <Input
-                type="date"
-                className="w-[135px] h-9 bg-background text-xs"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-              />
-            </div>
-
-            {hasFilter && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={resetFilters}
-                className="text-muted-foreground hover:text-foreground h-9 text-xs"
-              >
-                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
-                Đặt lại
-              </Button>
-            )}
-          </div>
-
-          <div className="flex items-center justify-between lg:justify-end gap-3 pt-2 lg:pt-0 border-t lg:border-t-0">
-            <div className="text-xs text-muted-foreground font-medium">
-              Hiển thị <span className="text-foreground font-bold">{filteredRows.length}</span> /{" "}
-              {rows.length} lượt mượn
-            </div>
-
-            {/* View Mode Switcher with High Contrast Active State */}
-            <div className="flex items-center rounded-lg border bg-muted p-1 gap-1">
-              <Button
-                variant={viewMode === "table" ? "default" : "ghost"}
-                size="sm"
-                className="h-7 px-2.5 text-xs font-medium"
-                onClick={() => setViewMode("table")}
-              >
-                <List className="mr-1 h-3.5 w-3.5" />
-                Bảng
-              </Button>
-              <Button
-                variant={viewMode === "cards" ? "default" : "ghost"}
-                size="sm"
-                className="h-7 px-2.5 text-xs font-medium"
-                onClick={() => setViewMode("cards")}
-              >
-                <LayoutGrid className="mr-1 h-3.5 w-3.5" />
-                Thẻ sinh động
-              </Button>
-            </div>
-          </div>
-        </div>
-      </Card>
-
-      {/* Content View Modes */}
-      {viewMode === "cards" ? (
-        /* Card Grid View */
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {filteredRows.length === 0 && (
-            <Card className="col-span-full py-12 text-center text-muted-foreground">
-              {hasFilter
-                ? "Không tìm thấy dữ liệu mượn trả phù hợp với bộ lọc"
-                : "Chưa có lượt mượn trả nào"}
-            </Card>
-          )}
-          {filteredRows.map((r) => (
-            <Card
-              key={r.id}
-              className="group overflow-hidden border transition-all duration-200 hover:border-primary/50 hover:shadow-md flex flex-col justify-between"
-            >
-              <CardHeader className="pb-3 bg-gradient-to-r from-primary/5 via-muted/20 to-transparent">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <Badge variant="secondary" className="font-bold bg-primary/10 text-primary">
-                      #{r.stt}
-                    </Badge>
-                    <Badge
-                      variant="outline"
-                      className="font-mono text-xs font-semibold bg-background text-primary border-primary/20 gap-1"
-                    >
-                      <CreditCard className="h-3 w-3 shrink-0" />
-                      {r.ma_the || generateMaThe(r.stt)}
-                    </Badge>
-                    {r.thoi_gian_tra ? (
-                      <Badge
-                        variant="secondary"
-                        className="bg-emerald-500/10 text-emerald-700 font-semibold border-emerald-200 text-[11px]"
-                      >
-                        Đã trả
-                      </Badge>
-                    ) : (
-                      <Badge
-                        variant="secondary"
-                        className="bg-amber-500/10 text-amber-700 font-semibold border-amber-200 text-[11px]"
-                      >
-                        Đang mượn
-                      </Badge>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="h-7 w-7 text-muted-foreground hover:text-primary"
-                      onClick={() => {
-                        setEditing(r);
-                        setOpen(true);
-                      }}
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                    <AlertDialog>
-                      <AlertDialogTrigger asChild>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
-                      </AlertDialogTrigger>
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>Xoá phiếu mượn này?</AlertDialogTitle>
-                          <AlertDialogDescription>
-                            Không thể hoàn tác hành động này.
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>Huỷ</AlertDialogCancel>
-                          <AlertDialogAction onClick={() => remove(r.id)}>Xoá</AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
-                  </div>
-                </div>
+        <TabsContent value="list" className="space-y-6 mt-0">
+          {/* Dynamic Summary Metrics */}
+          <div className="grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-3">
+            <Card className="bg-gradient-to-br from-primary/10 via-background to-background border-primary/20 shadow-sm">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                  Tổng lượt mượn
+                </CardTitle>
+                <BookOpen className="h-5 w-5 text-primary" />
               </CardHeader>
-
-              <CardContent className="space-y-3 pt-3 flex-1 flex flex-col justify-between">
-                <div className="space-y-2">
-                  <div className="flex items-start gap-2">
-                    <BookOpen className="h-5 w-5 text-primary shrink-0 mt-0.5" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <h4 className="font-bold text-base text-foreground leading-snug">
-                          {r.ten_sach}
-                        </h4>
-                        {r.ma_so_sach && (
-                          <Badge
-                            variant="secondary"
-                            className="font-mono text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border"
-                          >
-                            Mã: {r.ma_so_sach}
-                          </Badge>
-                        )}
-                      </div>
-                      <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
-                        <UserCheck className="h-3.5 w-3.5 text-muted-foreground" />
-                        Người mượn:{" "}
-                        <span className="font-semibold text-foreground">{r.ho_ten}</span>
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 text-xs pt-1">
-                    <div className="p-2 rounded bg-muted/40 border">
-                      <span className="text-muted-foreground block text-[10px] uppercase font-semibold">
-                        Ngày mượn
-                      </span>
-                      <span className="font-medium text-foreground">
-                        {formatDateVN(r.thoi_gian_muon)}
-                      </span>
-                    </div>
-                    <div className="p-2 rounded bg-muted/40 border">
-                      <span className="text-muted-foreground block text-[10px] uppercase font-semibold">
-                        Ngày trả
-                      </span>
-                      <span className="font-medium text-foreground">
-                        {formatDateVN(r.thoi_gian_tra)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {r.ghi_chu && (
-                  <p className="text-xs text-muted-foreground italic border-t pt-2 mt-2">
-                    Ghi chú: {r.ghi_chu}
-                  </p>
-                )}
+              <CardContent>
+                <div className="text-2xl font-extrabold text-foreground">{metrics.totalCount}</div>
+                <p className="text-xs text-muted-foreground mt-1">Lượt mượn trả đã chọn</p>
               </CardContent>
             </Card>
-          ))}
-        </div>
-      ) : (
-        /* Table View */
-        <Card className="overflow-hidden border shadow-sm">
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader className="bg-muted/50">
-                <TableRow>
-                  <TableHead className="w-16 text-center font-bold">STT</TableHead>
-                  <TableHead className="w-32 font-bold">Mã thẻ mượn</TableHead>
-                  <TableHead className="min-w-[160px] font-bold">Họ tên người mượn</TableHead>
-                  <TableHead className="min-w-[220px] font-bold">Tên sách & Mã sách</TableHead>
-                  <TableHead className="w-28 font-bold">Ngày mượn</TableHead>
-                  <TableHead className="w-28 font-bold">Ngày trả</TableHead>
-                  <TableHead className="w-28 font-bold">Trạng thái</TableHead>
-                  <TableHead className="font-bold">Ghi chú</TableHead>
-                  <TableHead className="w-24 text-right font-bold">Thao tác</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredRows.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={9} className="py-12 text-center text-muted-foreground">
-                      {hasFilter ? "Không tìm thấy dữ liệu mượn trả phù hợp" : "Chưa có dữ liệu"}
-                    </TableCell>
-                  </TableRow>
+
+            <Card className="bg-gradient-to-br from-amber-500/10 via-background to-background border-amber-500/20 shadow-sm">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                  Đang mượn
+                </CardTitle>
+                <Clock className="h-5 w-5 text-amber-600" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-extrabold text-amber-700">
+                  {metrics.borrowingCount} cuốn
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">Chưa hoàn trả lại thư viện</p>
+              </CardContent>
+            </Card>
+
+            <Card className="bg-gradient-to-br from-emerald-500/10 via-background to-background border-emerald-500/20 shadow-sm">
+              <CardHeader className="flex flex-row items-center justify-between pb-2">
+                <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                  Đã trả
+                </CardTitle>
+                <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-extrabold text-emerald-700">
+                  {metrics.returnedCount} cuốn
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">Đã trả về kệ sách</p>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Filter and View Switcher Bar */}
+          <Card className="p-3 sm:p-4 bg-card border shadow-sm">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="flex flex-wrap gap-2.5 items-center flex-1 min-w-0">
+                {/* Quick Time Filter Buttons with High Contrast Active State */}
+                <div className="flex flex-wrap items-center rounded-lg border bg-muted/60 p-1 gap-1 w-full sm:w-auto">
+                  <Button
+                    variant={timeFilter === "all" ? "default" : "ghost"}
+                    size="sm"
+                    className="h-7 px-2.5 sm:px-3 text-xs font-semibold flex-1 sm:flex-none"
+                    onClick={() => setTimeFilter("all")}
+                  >
+                    Tất cả
+                  </Button>
+                  <Button
+                    variant={timeFilter === "day" ? "default" : "ghost"}
+                    size="sm"
+                    className="h-7 px-2.5 sm:px-3 text-xs font-semibold flex-1 sm:flex-none"
+                    onClick={() => setTimeFilter("day")}
+                  >
+                    Hôm nay
+                  </Button>
+                  <Button
+                    variant={timeFilter === "week" ? "default" : "ghost"}
+                    size="sm"
+                    className="h-7 px-2.5 sm:px-3 text-xs font-semibold flex-1 sm:flex-none"
+                    onClick={() => setTimeFilter("week")}
+                  >
+                    Tuần này
+                  </Button>
+                  <Button
+                    variant={timeFilter === "month" ? "default" : "ghost"}
+                    size="sm"
+                    className="h-7 px-2.5 sm:px-3 text-xs font-semibold flex-1 sm:flex-none"
+                    onClick={() => setTimeFilter("month")}
+                  >
+                    Tháng này
+                  </Button>
+                </div>
+
+                <div className="relative flex-1 min-w-0 w-full sm:w-auto sm:min-w-[180px]">
+                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    placeholder="Tìm mã thẻ, người mượn, mã sách, tên sách..."
+                    className="pl-9 pr-8 bg-background h-9 text-xs"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                  {search && (
+                    <button
+                      onClick={() => setSearch("")}
+                      className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="w-full sm:w-[140px]">
+                  <Select value={statusFilter} onValueChange={setStatusFilter}>
+                    <SelectTrigger className="bg-background h-9 text-xs">
+                      <SelectValue placeholder="Trạng thái" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">Tất cả trạng thái</SelectItem>
+                      <SelectItem value="borrowing">Đang mượn</SelectItem>
+                      <SelectItem value="returned">Đã trả</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 text-xs text-muted-foreground w-full sm:w-auto">
+                  <div className="flex items-center gap-1.5">
+                    <span className="shrink-0">Từ:</span>
+                    <Input
+                      type="date"
+                      className="w-full sm:w-[135px] h-9 bg-background text-xs"
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="shrink-0">Đến:</span>
+                    <Input
+                      type="date"
+                      className="w-full sm:w-[135px] h-9 bg-background text-xs"
+                      value={endDate}
+                      onChange={(e) => setEndDate(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                {hasFilter && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={resetFilters}
+                    className="text-muted-foreground hover:text-foreground h-9 text-xs"
+                  >
+                    <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                    Đặt lại
+                  </Button>
                 )}
-                {filteredRows.map((r) => (
-                  <TableRow key={r.id} className="hover:bg-muted/40 transition-colors">
-                    <TableCell className="text-center font-bold text-muted-foreground">
-                      {r.stt}
-                    </TableCell>
-                    <TableCell>
-                      <Badge
-                        variant="outline"
-                        className="font-mono text-xs font-semibold bg-primary/10 text-primary border-primary/20 gap-1.5 py-0.5"
-                      >
-                        <CreditCard className="h-3 w-3 shrink-0" />
-                        {r.ma_the || generateMaThe(r.stt)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="font-semibold text-foreground">{r.ho_ten}</TableCell>
-                    <TableCell className="font-semibold text-foreground">
+              </div>
+
+              <div className="flex items-center justify-between lg:justify-end gap-3 pt-2 lg:pt-0 border-t lg:border-t-0 flex-wrap">
+                <div className="text-xs text-muted-foreground font-medium">
+                  Hiển thị <span className="text-foreground font-bold">{filteredRows.length}</span>{" "}
+                  / {rows.length} lượt mượn
+                </div>
+
+                {/* View Mode Switcher with High Contrast Active State */}
+                <div className="flex items-center rounded-lg border bg-muted p-1 gap-1">
+                  <Button
+                    variant={viewMode === "table" ? "default" : "ghost"}
+                    size="sm"
+                    className="h-7 px-2.5 text-xs font-medium"
+                    onClick={() => {
+                      hasManuallyChangedViewRef.current = true;
+                      setViewMode("table");
+                    }}
+                  >
+                    <List className="mr-1 h-3.5 w-3.5" />
+                    Bảng
+                  </Button>
+                  <Button
+                    variant={viewMode === "cards" ? "default" : "ghost"}
+                    size="sm"
+                    className="h-7 px-2.5 text-xs font-medium"
+                    onClick={() => {
+                      hasManuallyChangedViewRef.current = true;
+                      setViewMode("cards");
+                    }}
+                  >
+                    <LayoutGrid className="mr-1 h-3.5 w-3.5" />
+                    Thẻ sinh động
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </Card>
+
+          {/* Content View Modes */}
+          {viewMode === "cards" ? (
+            /* Card Grid View */
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {filteredRows.length === 0 && (
+                <Card className="col-span-full py-12 text-center text-muted-foreground">
+                  {hasFilter
+                    ? "Không tìm thấy dữ liệu mượn trả phù hợp với bộ lọc"
+                    : "Chưa có lượt mượn trả nào"}
+                </Card>
+              )}
+              {filteredRows.map((r) => (
+                <Card
+                  key={r.id}
+                  className="group overflow-hidden border transition-all duration-200 hover:border-primary/50 hover:shadow-md flex flex-col justify-between"
+                >
+                  <CardHeader className="pb-3 bg-gradient-to-r from-primary/5 via-muted/20 to-transparent">
+                    <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <BookOpen className="h-4 w-4 text-primary shrink-0" />
-                        <span>{r.ten_sach}</span>
-                        {r.ma_so_sach && (
+                        <Badge variant="secondary" className="font-bold bg-primary/10 text-primary">
+                          #{r.stt}
+                        </Badge>
+                        <Badge
+                          variant="outline"
+                          className="font-mono text-xs font-semibold bg-background text-primary border-primary/20 gap-1"
+                        >
+                          <CreditCard className="h-3 w-3 shrink-0" />
+                          {r.ma_the || generateMaThe(r.stt)}
+                        </Badge>
+                        {r.thoi_gian_tra ? (
                           <Badge
                             variant="secondary"
-                            className="font-mono text-[10px] font-semibold bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border"
+                            className="bg-emerald-500/10 text-emerald-700 font-semibold border-emerald-200 text-[11px]"
                           >
-                            {r.ma_so_sach}
+                            Đã trả
+                          </Badge>
+                        ) : (
+                          <Badge
+                            variant="secondary"
+                            className="bg-amber-500/10 text-amber-700 font-semibold border-amber-200 text-[11px]"
+                          >
+                            Đang mượn
                           </Badge>
                         )}
                       </div>
-                    </TableCell>
-                    <TableCell className="text-xs font-medium">
-                      {formatDateVN(r.thoi_gian_muon)}
-                    </TableCell>
-                    <TableCell className="text-xs font-medium">
-                      {formatDateVN(r.thoi_gian_tra)}
-                    </TableCell>
-                    <TableCell>
-                      {r.thoi_gian_tra ? (
-                        <Badge
-                          variant="secondary"
-                          className="bg-emerald-500/10 text-emerald-700 font-semibold border-emerald-200"
-                        >
-                          Đã trả
-                        </Badge>
-                      ) : (
-                        <Badge
-                          variant="secondary"
-                          className="bg-amber-500/10 text-amber-700 font-semibold border-amber-200"
-                        >
-                          Đang mượn
-                        </Badge>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {r.ghi_chu || "—"}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1">
+                      <div className="flex items-center gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
                         <Button
                           size="icon"
                           variant="ghost"
-                          className="h-8 w-8 text-muted-foreground hover:text-primary"
+                          className="h-7 w-7 text-muted-foreground hover:text-primary"
                           onClick={() => {
                             setEditing(r);
                             setOpen(true);
                           }}
                         >
-                          <Pencil className="h-4 w-4" />
+                          <Pencil className="h-3.5 w-3.5" />
                         </Button>
                         <AlertDialog>
                           <AlertDialogTrigger asChild>
                             <Button
                               size="icon"
                               variant="ghost"
-                              className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                              className="h-7 w-7 text-muted-foreground hover:text-destructive"
                             >
-                              <Trash2 className="h-4 w-4" />
+                              <Trash2 className="h-3.5 w-3.5" />
                             </Button>
                           </AlertDialogTrigger>
                           <AlertDialogContent>
                             <AlertDialogHeader>
-                              <AlertDialogTitle>Xoá phiếu mượn?</AlertDialogTitle>
+                              <AlertDialogTitle>Xoá phiếu mượn này?</AlertDialogTitle>
                               <AlertDialogDescription>
                                 Không thể hoàn tác hành động này.
                               </AlertDialogDescription>
@@ -1064,14 +976,244 @@ function MuonTraPage() {
                           </AlertDialogContent>
                         </AlertDialog>
                       </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        </Card>
-      )}
+                    </div>
+                  </CardHeader>
+
+                  <CardContent className="space-y-3 pt-3 flex-1 flex flex-col justify-between">
+                    <div className="space-y-2">
+                      <div className="flex items-start gap-2">
+                        <BookOpen className="h-5 w-5 text-primary shrink-0 mt-0.5" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <h4 className="font-bold text-base text-foreground leading-snug">
+                              {r.ten_sach}
+                            </h4>
+                            {r.ma_so_sach && (
+                              <Badge
+                                variant="secondary"
+                                className="font-mono text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border"
+                              >
+                                Mã: {r.ma_so_sach}
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
+                            <UserCheck className="h-3.5 w-3.5 text-muted-foreground" />
+                            Người mượn:{" "}
+                            <span className="font-semibold text-foreground">{r.ho_ten}</span>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-xs pt-1">
+                        <div className="p-2 rounded bg-muted/40 border">
+                          <span className="text-muted-foreground block text-[10px] uppercase font-semibold">
+                            Ngày mượn
+                          </span>
+                          <span className="font-medium text-foreground">
+                            {formatDateVN(r.thoi_gian_muon)}
+                          </span>
+                        </div>
+                        <div className="p-2 rounded bg-muted/40 border">
+                          <span className="text-muted-foreground block text-[10px] uppercase font-semibold">
+                            Ngày trả
+                          </span>
+                          <span className="font-medium text-foreground">
+                            {formatDateVN(r.thoi_gian_tra)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {r.ghi_chu && (
+                      <p className="text-xs text-muted-foreground italic border-t pt-2 mt-2">
+                        Ghi chú: {r.ghi_chu}
+                      </p>
+                    )}
+
+                    {!r.thoi_gian_tra && (
+                      <div className="pt-2 border-t">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="w-full h-8 text-xs border-emerald-600/30 text-emerald-700 hover:bg-emerald-500/10"
+                          onClick={() => markReturned(r)}
+                        >
+                          <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                          Đánh dấu đã trả hôm nay
+                        </Button>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          ) : (
+            /* Table View */
+            <Card className="overflow-hidden border shadow-sm">
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader className="bg-muted/50">
+                    <TableRow>
+                      <TableHead className="w-16 text-center font-bold">STT</TableHead>
+                      <TableHead className="w-32 font-bold">Mã thẻ mượn</TableHead>
+                      <TableHead className="min-w-[160px] font-bold">Họ tên người mượn</TableHead>
+                      <TableHead className="min-w-[220px] font-bold">Tên sách & Mã sách</TableHead>
+                      <TableHead className="w-28 font-bold">Ngày mượn</TableHead>
+                      <TableHead className="w-28 font-bold">Ngày trả</TableHead>
+                      <TableHead className="w-28 font-bold">Trạng thái</TableHead>
+                      <TableHead className="font-bold">Ghi chú</TableHead>
+                      <TableHead className="w-24 text-right font-bold">Thao tác</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredRows.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={9} className="py-12 text-center text-muted-foreground">
+                          {hasFilter
+                            ? "Không tìm thấy dữ liệu mượn trả phù hợp"
+                            : "Chưa có dữ liệu"}
+                        </TableCell>
+                      </TableRow>
+                    )}
+                    {filteredRows.map((r) => (
+                      <TableRow key={r.id} className="hover:bg-muted/40 transition-colors">
+                        <TableCell className="text-center font-bold text-muted-foreground">
+                          {r.stt}
+                        </TableCell>
+                        <TableCell>
+                          <Badge
+                            variant="outline"
+                            className="font-mono text-xs font-semibold bg-primary/10 text-primary border-primary/20 gap-1.5 py-0.5"
+                          >
+                            <CreditCard className="h-3 w-3 shrink-0" />
+                            {r.ma_the || generateMaThe(r.stt)}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="font-semibold text-foreground">{r.ho_ten}</TableCell>
+                        <TableCell className="font-semibold text-foreground">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <BookOpen className="h-4 w-4 text-primary shrink-0" />
+                            <span>{r.ten_sach}</span>
+                            {r.ma_so_sach && (
+                              <Badge
+                                variant="secondary"
+                                className="font-mono text-[10px] font-semibold bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200 border"
+                              >
+                                {r.ma_so_sach}
+                              </Badge>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-xs font-medium">
+                          {formatDateVN(r.thoi_gian_muon)}
+                        </TableCell>
+                        <TableCell className="text-xs font-medium">
+                          {formatDateVN(r.thoi_gian_tra)}
+                        </TableCell>
+                        <TableCell>
+                          {r.thoi_gian_tra ? (
+                            <Badge
+                              variant="secondary"
+                              className="bg-emerald-500/10 text-emerald-700 font-semibold border-emerald-200"
+                            >
+                              Đã trả
+                            </Badge>
+                          ) : (
+                            <Badge
+                              variant="secondary"
+                              className="bg-amber-500/10 text-amber-700 font-semibold border-amber-200"
+                            >
+                              Đang mượn
+                            </Badge>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {r.ghi_chu || "—"}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex items-center justify-end gap-1">
+                            {!r.thoi_gian_tra && (
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                title="Đánh dấu đã trả hôm nay"
+                                className="h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-500/10"
+                                onClick={() => markReturned(r)}
+                              >
+                                <CheckCircle2 className="h-4 w-4" />
+                              </Button>
+                            )}
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-8 w-8 text-muted-foreground hover:text-primary"
+                              onClick={() => {
+                                setEditing(r);
+                                setOpen(true);
+                              }}
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </Button>
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>Xoá phiếu mượn?</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    Không thể hoàn tác hành động này.
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel>Huỷ</AlertDialogCancel>
+                                  <AlertDialogAction onClick={() => remove(r.id)}>
+                                    Xoá
+                                  </AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </Card>
+          )}
+        </TabsContent>
+
+        <TabsContent value="multi-borrow" className="mt-0">
+          <MuonNhieuSachTab
+            registeredBooks={registeredBooks}
+            existingRows={rows}
+            onSuccess={() => {
+              qc.invalidateQueries({ queryKey: ["muon_tra"] });
+              setActiveTab("list");
+            }}
+          />
+        </TabsContent>
+
+        <TabsContent value="batch-scan" className="mt-0">
+          <QuetHangLoatMuonTraTab
+            registeredBooks={registeredBooks}
+            existingRows={rows}
+            onSuccess={() => {
+              qc.invalidateQueries({ queryKey: ["muon_tra"] });
+              setActiveTab("list");
+            }}
+          />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

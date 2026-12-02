@@ -831,10 +831,10 @@ function PhatThanhPage() {
       </Dialog>
 
       {/* Filter Bar */}
-      <Card className="p-4 space-y-3 bg-muted/40">
+      <Card className="p-3 sm:p-4 space-y-3 bg-muted/40">
         <div className="flex flex-wrap gap-3 items-center justify-between">
-          <div className="flex flex-wrap gap-2 items-center flex-1 min-w-[280px]">
-            <div className="relative flex-1 min-w-[200px]">
+          <div className="flex flex-wrap gap-2 items-center flex-1 min-w-0">
+            <div className="relative flex-1 min-w-0 w-full sm:w-auto sm:min-w-[200px]">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Tìm tiêu đề, giờ phát (vd: 07:30), ghi chú..."
@@ -852,7 +852,7 @@ function PhatThanhPage() {
               )}
             </div>
 
-            <div className="w-[140px]">
+            <div className="w-full sm:w-[140px]">
               <Select value={filterTuan} onValueChange={setFilterTuan}>
                 <SelectTrigger className="bg-background">
                   <SelectValue placeholder="Chọn tuần" />
@@ -868,7 +868,7 @@ function PhatThanhPage() {
               </Select>
             </div>
 
-            <div className="w-[130px]">
+            <div className="w-[calc(50%-0.25rem)] sm:w-[130px]">
               <Select value={String(filterThang)} onValueChange={(v) => setFilterThang(Number(v))}>
                 <SelectTrigger className="bg-background">
                   <SelectValue />
@@ -883,7 +883,7 @@ function PhatThanhPage() {
               </Select>
             </div>
 
-            <div className="w-[110px]">
+            <div className="w-[calc(50%-0.25rem)] sm:w-[110px]">
               <Select value={String(filterNam)} onValueChange={(v) => setFilterNam(Number(v))}>
                 <SelectTrigger className="bg-background">
                   <SelectValue />

@@ -97,8 +97,14 @@ function FullscreenToggle() {
 
 function AppSidebar() {
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const { state } = useSidebar();
+  const { state, isMobile, setOpenMobile } = useSidebar();
   const collapsed = state === "collapsed";
+
+  useEffect(() => {
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+  }, [path, isMobile, setOpenMobile]);
 
   return (
     <Sidebar collapsible="icon">
@@ -131,7 +137,14 @@ function AppSidebar() {
               {items.map((item) => (
                 <SidebarMenuItem key={item.url}>
                   <SidebarMenuButton asChild isActive={path === item.url}>
-                    <Link to={item.url}>
+                    <Link
+                      to={item.url}
+                      onClick={() => {
+                        if (isMobile) {
+                          setOpenMobile(false);
+                        }
+                      }}
+                    >
                       <item.icon className="h-4 w-4" />
                       <span>{item.title}</span>
                     </Link>
@@ -149,18 +162,18 @@ function AppSidebar() {
 function Layout() {
   return (
     <SidebarProvider>
-      <div className="flex min-h-screen w-full">
+      <div className="flex min-h-screen w-full overflow-x-hidden">
         <AppSidebar />
-        <div className="flex flex-1 flex-col">
-          <header className="sticky top-0 z-10 flex h-14 items-center gap-3 border-b bg-background/95 px-4 backdrop-blur">
-            <SidebarTrigger />
-            <img src={logoImg} alt="Logo" className="h-7 w-7 object-contain" />
-            <h1 className="text-sm font-semibold text-foreground">
+        <div className="flex flex-1 flex-col min-w-0">
+          <header className="sticky top-0 z-10 flex h-14 items-center gap-2 sm:gap-3 border-b bg-background/95 px-3 sm:px-4 backdrop-blur">
+            <SidebarTrigger className="shrink-0" />
+            <img src={logoImg} alt="Logo" className="h-7 w-7 shrink-0 object-contain" />
+            <h1 className="text-xs sm:text-sm font-semibold text-foreground truncate min-w-0">
               Hệ thống quản lý Phòng Hồ Chí Minh
             </h1>
             <FullscreenToggle />
           </header>
-          <main className="flex-1 p-6">
+          <main className="flex-1 min-w-0 p-3 sm:p-6">
             <Outlet />
           </main>
         </div>

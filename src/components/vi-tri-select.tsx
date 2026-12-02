@@ -117,7 +117,7 @@ export function ViTriSelect({
           <ChevronDown className="h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[320px] p-2 shadow-lg" align="start">
+      <PopoverContent className="w-[min(320px,calc(100vw-2rem))] p-2 shadow-lg" align="start">
         <div className="text-xs font-semibold text-muted-foreground px-2 py-1 flex items-center justify-between border-b pb-2 mb-1.5">
           <span className="flex items-center gap-1.5 text-foreground font-bold">
             <MapPin className="h-3.5 w-3.5 text-primary" />

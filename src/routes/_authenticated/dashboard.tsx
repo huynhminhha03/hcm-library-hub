@@ -286,7 +286,7 @@ function Dashboard() {
 
         <div className="flex items-center gap-2 flex-wrap">
           {/* Timeframe Selector Buttons */}
-          <div className="flex items-center rounded-lg border bg-muted p-1 shadow-sm">
+          <div className="flex flex-wrap items-center rounded-lg border bg-muted p-1 shadow-sm">
             <Button
               variant={timeframe === "week" ? "secondary" : "ghost"}
               size="sm"

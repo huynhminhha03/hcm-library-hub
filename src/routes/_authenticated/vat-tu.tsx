@@ -519,7 +519,7 @@ function VatTuPage() {
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <Label>Tổng số lượng vật tư</Label>
                     <Input
@@ -865,10 +865,10 @@ function VatTuPage() {
       </Dialog>
 
       {/* Filter Bar */}
-      <Card className="p-4 space-y-3 bg-muted/40">
+      <Card className="p-3 sm:p-4 space-y-3 bg-muted/40">
         <div className="flex flex-wrap gap-3 items-center justify-between">
-          <div className="flex flex-wrap gap-2 items-center flex-1 min-w-[280px]">
-            <div className="relative flex-1 min-w-[200px]">
+          <div className="flex flex-wrap gap-2 items-center flex-1 min-w-0">
+            <div className="relative flex-1 min-w-0 w-full sm:w-auto sm:min-w-[200px]">
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Tìm tên vật tư, số thẻ TS, đơn vị nhận, ghi chú..."
@@ -886,7 +886,7 @@ function VatTuPage() {
               )}
             </div>
 
-            <div className="w-[160px]">
+            <div className="w-[calc(50%-0.25rem)] sm:w-[160px]">
               <Select value={filterDonViNhan} onValueChange={setFilterDonViNhan}>
                 <SelectTrigger className="bg-background">
                   <SelectValue placeholder="Đơn vị nhận" />
@@ -902,7 +902,7 @@ function VatTuPage() {
               </Select>
             </div>
 
-            <div className="w-[170px]">
+            <div className="w-[calc(50%-0.25rem)] sm:w-[170px]">
               <Select value={filterTinhTrang} onValueChange={setFilterTinhTrang}>
                 <SelectTrigger className="bg-background">
                   <SelectValue placeholder="Tình trạng" />
@@ -918,7 +918,7 @@ function VatTuPage() {
               </Select>
             </div>
 
-            <div className="w-[140px]">
+            <div className="w-full sm:w-[140px]">
               <Select value={filterNamNhan} onValueChange={setFilterNamNhan}>
                 <SelectTrigger className="bg-background">
                   <SelectValue placeholder="Năm nhận" />

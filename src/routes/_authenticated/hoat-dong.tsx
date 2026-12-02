@@ -653,15 +653,15 @@ function HDPage() {
       </div>
 
       {/* Filter and View Switcher Bar */}
-      <Card className="p-4 bg-card border shadow-sm">
+      <Card className="p-3 sm:p-4 bg-card border shadow-sm">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap gap-2.5 items-center flex-1 min-w-[280px]">
+          <div className="flex flex-wrap gap-2.5 items-center flex-1 min-w-0">
             {/* Time Filter Tabs */}
-            <div className="flex items-center rounded-lg border bg-muted/60 p-1 gap-1">
+            <div className="flex flex-wrap items-center rounded-lg border bg-muted/60 p-1 gap-1 w-full sm:w-auto">
               <Button
                 variant={timeFilter === "all" ? "default" : "ghost"}
                 size="sm"
-                className="h-7 px-3 text-xs font-semibold"
+                className="h-7 px-2.5 sm:px-3 text-xs font-semibold flex-1 sm:flex-none"
                 onClick={() => setTimeFilter("all")}
               >
                 Tất cả
@@ -669,7 +669,7 @@ function HDPage() {
               <Button
                 variant={timeFilter === "day" ? "default" : "ghost"}
                 size="sm"
-                className="h-7 px-3 text-xs font-semibold"
+                className="h-7 px-2.5 sm:px-3 text-xs font-semibold flex-1 sm:flex-none"
                 onClick={() => setTimeFilter("day")}
               >
                 Hôm nay
@@ -677,7 +677,7 @@ function HDPage() {
               <Button
                 variant={timeFilter === "week" ? "default" : "ghost"}
                 size="sm"
-                className="h-7 px-3 text-xs font-semibold"
+                className="h-7 px-2.5 sm:px-3 text-xs font-semibold flex-1 sm:flex-none"
                 onClick={() => setTimeFilter("week")}
               >
                 Tuần này
@@ -685,14 +685,14 @@ function HDPage() {
               <Button
                 variant={timeFilter === "month" ? "default" : "ghost"}
                 size="sm"
-                className="h-7 px-3 text-xs font-semibold"
+                className="h-7 px-2.5 sm:px-3 text-xs font-semibold flex-1 sm:flex-none"
                 onClick={() => setTimeFilter("month")}
               >
                 Tháng này
               </Button>
             </div>
 
-            <div className="relative flex-1 min-w-[180px]">
+            <div className="relative flex-1 min-w-0 w-full sm:w-auto sm:min-w-[180px]">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Tìm nội dung hoạt động, kết quả..."
@@ -710,21 +710,25 @@ function HDPage() {
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span>Từ ngày:</span>
-              <Input
-                type="date"
-                className="w-[135px] h-9 bg-background text-xs"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-              />
-              <span>Đến:</span>
-              <Input
-                type="date"
-                className="w-[135px] h-9 bg-background text-xs"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-              />
+            <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 text-xs text-muted-foreground w-full sm:w-auto">
+              <div className="flex items-center gap-1.5">
+                <span className="shrink-0">Từ:</span>
+                <Input
+                  type="date"
+                  className="w-full sm:w-[135px] h-9 bg-background text-xs"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="shrink-0">Đến:</span>
+                <Input
+                  type="date"
+                  className="w-full sm:w-[135px] h-9 bg-background text-xs"
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                />
+              </div>
             </div>
 
             {hasFilter && (
