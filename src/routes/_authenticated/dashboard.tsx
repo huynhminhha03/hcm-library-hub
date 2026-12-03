@@ -157,6 +157,7 @@ function Dashboard() {
   const [seeding, setSeeding] = useState(false);
   const [backingUp, setBackingUp] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [restoreStatus, setRestoreStatus] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
   const restoreFileRef = useRef<HTMLInputElement>(null);
 
@@ -314,10 +315,13 @@ function Dashboard() {
     if (!file) return;
 
     setRestoring(true);
+    setRestoreStatus("Đang đọc file JSON...");
     try {
       const text = await file.text();
       const backupObj = JSON.parse(text);
-      const { restoredCount } = await restoreSystemBackup(backupObj);
+      const { restoredCount } = await restoreSystemBackup(backupObj, (status) =>
+        setRestoreStatus(status),
+      );
       toast.success(`Đã phục hồi thành công ${restoredCount} bản ghi từ file sao lưu!`);
       qc.invalidateQueries();
       setDialogOpen(false);
@@ -327,6 +331,7 @@ function Dashboard() {
       );
     } finally {
       setRestoring(false);
+      setRestoreStatus("");
       if (restoreFileRef.current) restoreFileRef.current.value = "";
     }
   }
@@ -478,31 +483,15 @@ function Dashboard() {
                     ) : (
                       <Upload className="mr-2 h-3.5 w-3.5" />
                     )}
-                    Chọn file JSON để phục hồi
+                    <span className="truncate">
+                      {restoring && restoreStatus ? restoreStatus : "Chọn file JSON để phục hồi"}
+                    </span>
                   </Button>
                 </div>
               </div>
             </DialogContent>
           </Dialog>
 
-          <Button
-            onClick={handleImportSeed}
-            disabled={seeding}
-            variant="outline"
-            className="shadow-sm"
-          >
-            {seeding ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Đang import...
-              </>
-            ) : (
-              <>
-                <Database className="mr-2 h-4 w-4 text-primary" />
-                Dữ liệu mẫu
-              </>
-            )}
-          </Button>
         </div>
       </div>
 
