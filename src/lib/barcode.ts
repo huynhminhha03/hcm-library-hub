@@ -257,9 +257,13 @@ function encodeEan13Modules(code: string): EncodedBarcode {
   return { format: "EAN13", modules, guardMask, displayText: code };
 }
 
-function sanitizeCode128Text(raw: string): string {
-  // Replace non-printable / non-ASCII chars cleanly so Code 128B never fails
+/**
+ * Normalizes a string into clean ASCII suitable for Code 128 printing.
+ * Returns empty string when input contains no printable characters.
+ */
+export function sanitizeBarcodeText(raw: string): string {
   const normalized = raw
+    .trim()
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/đ/g, "d")
@@ -269,29 +273,67 @@ function sanitizeCode128Text(raw: string): string {
     const code = normalized.charCodeAt(i);
     if (code >= 32 && code <= 126) out += normalized[i];
   }
-  return out || "BOOK";
+  return out.trim();
+}
+
+/**
+ * Deterministically derives the book's library barcode directly from `ma_so_sach`
+ * so commercial barcodes on physical books are never reused.
+ */
+export function deriveBarcodeFromBookCode(maSoSach: string): string {
+  return sanitizeBarcodeText(maSoSach);
 }
 
 function encodeCode128Modules(rawText: string): EncodedBarcode {
-  const text = sanitizeCode128Text(rawText.trim());
-  const useCodeC = /^\d{4,}$/.test(text) && text.length % 2 === 0;
-
+  const text = sanitizeBarcodeText(rawText) || "BOOK";
   const codes: number[] = [];
-  if (useCodeC) {
-    codes.push(105); // START C
-    for (let i = 0; i < text.length; i += 2) {
-      codes.push(Number(text.slice(i, i + 2)));
+
+  const countDigitsFrom = (idx: number): number => {
+    let n = 0;
+    while (idx + n < text.length && text[idx + n] >= "0" && text[idx + n] <= "9") {
+      n++;
     }
+    return n;
+  };
+
+  let i = 0;
+  let inCodeC = false;
+
+  if (countDigitsFrom(0) >= 4) {
+    codes.push(105); // START C
+    inCodeC = true;
   } else {
     codes.push(104); // START B
-    for (let i = 0; i < text.length; i++) {
+  }
+
+  while (i < text.length) {
+    const digits = countDigitsFrom(i);
+    if (inCodeC) {
+      if (digits >= 2) {
+        codes.push(Number(text.slice(i, i + 2)));
+        i += 2;
+      } else {
+        codes.push(100); // CODE B
+        inCodeC = false;
+      }
+    } else if (digits >= 4 && digits % 2 === 0) {
+      codes.push(99); // CODE C
+      inCodeC = true;
+    } else if (digits >= 4 && i + 1 < text.length && digits % 2 === 1) {
+      // Emit one digit in Code B so the remaining even digit pairs encode cleanly in Code C
       codes.push(text.charCodeAt(i) - 32);
+      i += 1;
+      codes.push(99); // CODE C
+      inCodeC = true;
+    } else {
+      codes.push(text.charCodeAt(i) - 32);
+      i += 1;
     }
   }
 
   let checksum = codes[0];
-  for (let i = 1; i < codes.length; i++) {
-    checksum += codes[i] * i;
+  for (let c = 1; c < codes.length; c++) {
+    checksum += codes[c] * c;
   }
   codes.push(checksum % 103);
   codes.push(106); // STOP
@@ -312,7 +354,7 @@ function encodeCode128Modules(rawText: string): EncodedBarcode {
 
   for (let q = 0; q < 10; q++) modules.push(false); // Right quiet zone
 
-  return { format: "CODE128", modules, displayText: rawText.trim() || text };
+  return { format: "CODE128", modules, displayText: text };
 }
 
 export function encodeBarcode(rawValue: string): EncodedBarcode {

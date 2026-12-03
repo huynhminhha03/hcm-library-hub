@@ -1,3 +1,5 @@
+import { deriveBarcodeFromBookCode } from "@/lib/barcode";
+
 export interface BookLookupItem {
   id: string;
   ten_sach: string;
@@ -72,7 +74,8 @@ export function findBookByScannedValue<T extends BookLookupItem>(
     return (
       item.id.trim().toLowerCase() === normalized ||
       (item.ma_so_sach || "").trim().toLowerCase() === normalized ||
-      (item.barcode || "").trim().toLowerCase() === normalized
+      (item.barcode || "").trim().toLowerCase() === normalized ||
+      deriveBarcodeFromBookCode(item.ma_so_sach || "").toLowerCase() === normalized
     );
   });
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -20,8 +20,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import { AlertTriangle, Barcode, Printer, Sparkles, CheckCircle2 } from "lucide-react";
-import { generateUniqueEan13Barcode, renderBarcodeSvgMarkup } from "@/lib/barcode";
+import { AlertTriangle, Barcode, Printer, CheckCircle2 } from "lucide-react";
+import { deriveBarcodeFromBookCode, renderBarcodeSvgMarkup } from "@/lib/barcode";
 import { BookBarcodeSvg } from "@/components/book-barcode-svg";
 
 export interface PrintableBookItem {
@@ -77,8 +77,6 @@ interface BookBarcodePrintDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   books: PrintableBookItem[];
-  allExistingBarcodes: string[];
-  onAssignBarcodes?: (updates: Array<{ id: string; barcode: string }>) => Promise<void>;
 }
 
 function escapeHtml(text: string): string {
@@ -99,13 +97,7 @@ function formatMm(val: number): string {
         .replace(".", ",");
 }
 
-export function BookBarcodePrintDialog({
-  open,
-  onOpenChange,
-  books,
-  allExistingBarcodes,
-  onAssignBarcodes,
-}: BookBarcodePrintDialogProps) {
+export function BookBarcodePrintDialog({ open, onOpenChange, books }: BookBarcodePrintDialogProps) {
   const [presetId, setPresetId] = useState<LabelSizePreset["id"]>("31.35x22.85");
   const [customWidthInput, setCustomWidthInput] = useState("31.35");
   const [customHeightInput, setCustomHeightInput] = useState("22.85");
@@ -116,14 +108,6 @@ export function BookBarcodePrintDialog({
   const [showBookTitle, setShowBookTitle] = useState(true);
   const [showBookCode, setShowBookCode] = useState(true);
   const [showCutBorder, setShowCutBorder] = useState(true);
-  const [assignedMap, setAssignedMap] = useState<Record<string, string>>({});
-  const [assigning, setAssigning] = useState(false);
-
-  useEffect(() => {
-    if (open) {
-      setAssignedMap({});
-    }
-  }, [open, books]);
 
   const widthMm = useMemo(() => {
     if (presetId !== "custom") {
@@ -146,13 +130,13 @@ export function BookBarcodePrintDialog({
 
   const resolvedBooks = useMemo(() => {
     return books.map((b) => {
-      const code = (assignedMap[b.id] ?? b.barcode ?? "").trim();
+      const code = deriveBarcodeFromBookCode(b.ma_so_sach || "");
       return {
         ...b,
         resolvedBarcode: code,
       };
     });
-  }, [books, assignedMap]);
+  }, [books]);
 
   const missingBooks = useMemo(
     () => resolvedBooks.filter((b) => !b.resolvedBarcode),
@@ -174,43 +158,9 @@ export function BookBarcodePrintDialog({
     return { cols, rows, perPage: cols * rows };
   }, [widthMm, heightMm, gapMm]);
 
-  async function handleAutoAssignMissing() {
-    if (missingBooks.length === 0) return;
-    setAssigning(true);
-    try {
-      const usedSet = new Set<string>(
-        allExistingBarcodes.map((b) => b.trim().toLowerCase()).filter(Boolean),
-      );
-      for (const val of Object.values(assignedMap)) {
-        if (val.trim()) usedSet.add(val.trim().toLowerCase());
-      }
-
-      const updates: Array<{ id: string; barcode: string }> = [];
-      const nextMap: Record<string, string> = { ...assignedMap };
-
-      for (const book of missingBooks) {
-        const nextCode = generateUniqueEan13Barcode(usedSet);
-        usedSet.add(nextCode.toLowerCase());
-        nextMap[book.id] = nextCode;
-        updates.push({ id: book.id, barcode: nextCode });
-      }
-
-      if (onAssignBarcodes) {
-        await onAssignBarcodes(updates);
-      }
-      setAssignedMap(nextMap);
-      toast.success(`Đã tự sinh & lưu ${updates.length} mã barcode mới`);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Không thể lưu barcode mới";
-      toast.error(msg);
-    } finally {
-      setAssigning(false);
-    }
-  }
-
   function handlePrint() {
     if (printableBooks.length === 0) {
-      toast.error("Chưa có sách nào có mã barcode để in. Hãy bấm 'Tự sinh & lưu barcode'.");
+      toast.error("Chưa có sách nào có Mã số sách để tạo và in barcode.");
       return;
     }
 
@@ -434,30 +384,19 @@ export function BookBarcodePrintDialog({
         </DialogHeader>
 
         <div className="space-y-4 py-1">
-          {/* Missing barcodes warning & 1-click generate */}
+          {/* Missing ma_so_sach warning */}
           {missingBooks.length > 0 && (
-            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="flex items-start gap-2 text-xs text-amber-900 dark:text-amber-200">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
-                <div>
-                  <div className="font-semibold">
-                    Có {missingBooks.length} / {books.length} sách chưa có mã barcode
-                  </div>
-                  <div className="text-muted-foreground mt-0.5">
-                    Bấm nút bên cạnh để tự sinh mã EAN-13 duy nhất và lưu vào sổ trước khi in.
-                  </div>
+            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 flex items-start gap-2 text-xs text-amber-900 dark:text-amber-200">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 mt-0.5" />
+              <div>
+                <div className="font-semibold">
+                  Có {missingBooks.length} / {books.length} sách chưa có Mã số sách hợp lệ
+                </div>
+                <div className="text-muted-foreground mt-0.5">
+                  Mã barcode được tạo tự động từ Mã số sách. Vui lòng cập nhật Mã số sách để in tem
+                  cho các sách này.
                 </div>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                onClick={handleAutoAssignMissing}
-                disabled={assigning}
-                className="shrink-0 gap-1.5"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                {assigning ? "Đang tạo..." : `Tự sinh & lưu (${missingBooks.length})`}
-              </Button>
             </div>
           )}
 
@@ -644,7 +583,7 @@ export function BookBarcodePrintDialog({
                   Xem trước tem mẫu ({formatMm(widthMm)} × {formatMm(heightMm)} mm)
                 </Label>
                 <Badge variant="secondary" className="text-[10px]">
-                  EAN-13 / Code128
+                  Code 128 · Từ Mã số sách
                 </Badge>
               </div>
 
@@ -689,8 +628,8 @@ export function BookBarcodePrintDialog({
                 ) : (
                   <div className="text-center text-xs text-muted-foreground space-y-1">
                     <Barcode className="h-7 w-7 mx-auto opacity-40" />
-                    <p>Sách đang chọn chưa có mã barcode.</p>
-                    <p className="text-[11px]">Bấm "Tự sinh & lưu" ở trên để tạo mã ngay.</p>
+                    <p>Sách đang chọn chưa có Mã số sách.</p>
+                    <p className="text-[11px]">Nhập Mã số sách để tự sinh mã barcode.</p>
                   </div>
                 )}
               </div>
@@ -737,11 +676,7 @@ export function BookBarcodePrintDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Đóng
           </Button>
-          <Button
-            onClick={handlePrint}
-            disabled={printableBooks.length === 0 || assigning}
-            className="gap-2"
-          >
+          <Button onClick={handlePrint} disabled={printableBooks.length === 0} className="gap-2">
             <Printer className="h-4 w-4" />
             In {totalLabelsCount} tem barcode
           </Button>

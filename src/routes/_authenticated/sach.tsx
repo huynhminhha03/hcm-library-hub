@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { db } from "@/lib/db";
 import { Button } from "@/components/ui/button";
@@ -58,7 +58,6 @@ import {
   LayoutGrid,
   List,
   Calendar,
-  Sparkles,
   User,
   Info,
   HelpCircle,
@@ -67,15 +66,12 @@ import {
   CheckCircle2,
   MapPin,
   Barcode,
-  QrCode,
   Printer,
 } from "lucide-react";
 import { exportToExcel, parseExcelDate } from "@/lib/excel";
 import { ExcelImportDialog, ColumnDef } from "@/components/excel-import-dialog";
-import { BookQrScannerDialog } from "@/components/book-qr-scanner-dialog";
-import { extractBookCodeFromScan } from "@/lib/book-qr";
 import { ViTriSelect } from "@/components/vi-tri-select";
-import { generateUniqueEan13Barcode } from "@/lib/barcode";
+import { deriveBarcodeFromBookCode } from "@/lib/barcode";
 import { BookBarcodeSvg } from "@/components/book-barcode-svg";
 import { BookBarcodePrintDialog, PrintableBookItem } from "@/components/book-barcode-print-dialog";
 import { SortConfig, sortItems, toggleSort } from "@/lib/sort";
@@ -171,12 +167,13 @@ function SachPage() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Partial<Book> | null>(null);
-  const [qrScannerOpen, setQrScannerOpen] = useState(false);
   const [viewMode, setViewMode] = useState<"table" | "grid">("table");
   const [showNotes, setShowNotes] = useState(true);
   const [selectedBookIds, setSelectedBookIds] = useState<string[]>([]);
   const [printDialogOpen, setPrintDialogOpen] = useState(false);
   const [printTargetBooks, setPrintTargetBooks] = useState<PrintableBookItem[]>([]);
+  const isSyncingBarcodesRef = useRef(false);
+  const attemptedBarcodeSyncSigRef = useRef("");
 
   // Filter states
   const [search, setSearch] = useState("");
@@ -195,6 +192,44 @@ function SachPage() {
       return (data as Book[]) || [];
     },
   });
+
+  // Ensure all existing books generate their barcode from ma_so_sach (never reusing commercial book barcodes)
+  useEffect(() => {
+    if (isSyncingBarcodesRef.current || books.length === 0) return;
+    const outdated = books
+      .map((b) => {
+        const expected = deriveBarcodeFromBookCode(b.ma_so_sach || "");
+        const current = (b.barcode || "").trim();
+        return expected && current !== expected ? { id: b.id, barcode: expected } : null;
+      })
+      .filter((item): item is { id: string; barcode: string } => item !== null);
+
+    if (outdated.length === 0) return;
+
+    const sig = outdated.map((item) => `${item.id}:${item.barcode}`).join("|");
+    if (attemptedBarcodeSyncSigRef.current === sig) return;
+    attemptedBarcodeSyncSigRef.current = sig;
+    isSyncingBarcodesRef.current = true;
+
+    void (async () => {
+      try {
+        let updatedCount = 0;
+        for (const item of outdated) {
+          const { error } = await db
+            .from("books")
+            .update({ barcode: item.barcode })
+            .eq("id", item.id);
+          if (!error) updatedCount++;
+        }
+        if (updatedCount > 0) {
+          qc.invalidateQueries({ queryKey: ["books"] });
+          toast.success(`Đã tạo lại mã barcode từ Mã số sách cho ${updatedCount} quyển sách`);
+        }
+      } finally {
+        isSyncingBarcodesRef.current = false;
+      }
+    })();
+  }, [books, qc]);
 
   // Query locations for filter
   const { data: viTriList = [] } = useQuery({
@@ -254,7 +289,9 @@ function SachPage() {
       if (q) {
         const matchTitle = b.ten_sach.toLowerCase().includes(q);
         const matchCode = (b.ma_so_sach || "").toLowerCase().includes(q);
-        const matchBarcode = (b.barcode || "").toLowerCase().includes(q);
+        const matchBarcode = deriveBarcodeFromBookCode(b.ma_so_sach || "")
+          .toLowerCase()
+          .includes(q);
         const matchAuthor = (b.tac_gia || "").toLowerCase().includes(q);
         const matchPublisher = (b.xuat_ban_noi || "").toLowerCase().includes(q);
         const matchNotes = (b.ghi_chu || "").toLowerCase().includes(q);
@@ -306,7 +343,7 @@ function SachPage() {
       sortItems(filteredBooks, sort, {
         stt: (b) => b.stt,
         ma_so_sach: (b) => b.ma_so_sach,
-        barcode: (b) => b.barcode,
+        barcode: (b) => deriveBarcodeFromBookCode(b.ma_so_sach || ""),
         ngay_vao_so: (b) => b.ngay_vao_so,
         ten_sach: (b) => b.ten_sach,
         vi_tri: (b) => b.vi_tri,
@@ -368,16 +405,6 @@ function SachPage() {
     });
   }
 
-  function handleGenerateBarcodeForEditing() {
-    const existingBarcodes = books
-      .filter((b) => b.id !== editing?.id)
-      .map((b) => b.barcode || "")
-      .filter(Boolean);
-    const nextBarcode = generateUniqueEan13Barcode(existingBarcodes);
-    setEditing((prev) => ({ ...(prev ?? emptyForm()), barcode: nextBarcode }));
-    toast.success(`Đã tự sinh mã barcode: ${nextBarcode}`);
-  }
-
   function openPrintForBooks(targetBooks: Book[]) {
     if (targetBooks.length === 0) {
       return toast.error("Không có sách nào để in barcode");
@@ -387,27 +414,10 @@ function SachPage() {
         id: b.id,
         ten_sach: b.ten_sach,
         ma_so_sach: b.ma_so_sach,
-        barcode: b.barcode,
+        barcode: deriveBarcodeFromBookCode(b.ma_so_sach || "") || null,
       })),
     );
     setPrintDialogOpen(true);
-  }
-
-  async function handleAssignBookBarcodes(updates: Array<{ id: string; barcode: string }>) {
-    const persistedUpdates = updates.filter((u) => u.id !== "__draft__");
-    for (const u of persistedUpdates) {
-      const { error } = await db.from("books").update({ barcode: u.barcode }).eq("id", u.id);
-      if (error) throw error;
-    }
-    setPrintTargetBooks((prev) =>
-      prev.map((item) => {
-        const hit = updates.find((u) => u.id === item.id);
-        return hit ? { ...item, barcode: hit.barcode } : item;
-      }),
-    );
-    if (persistedUpdates.length > 0) {
-      qc.invalidateQueries({ queryKey: ["books"] });
-    }
   }
 
   const hasFilter =
@@ -427,97 +437,11 @@ function SachPage() {
     setEndDate("");
   }
 
-  function handleBookFormQrScanned(rawValue: string) {
-    const trimmed = rawValue.trim();
-    if (!trimmed) return;
-
-    const { code, titleHint } = extractBookCodeFromScan(trimmed);
-    let parsedJson: Record<string, unknown> | null = null;
-    try {
-      const obj = JSON.parse(trimmed);
-      if (obj && typeof obj === "object" && !Array.isArray(obj)) {
-        parsedJson = obj as Record<string, unknown>;
-      }
-    } catch {
-      // Plain text or URL QR payload
-    }
-
-    const scannedMaSo = parsedJson?.ma_so_sach
-      ? String(parsedJson.ma_so_sach).trim()
-      : parsedJson?.ma_sach
-        ? String(parsedJson.ma_sach).trim()
-        : "";
-    const scannedBarcode = parsedJson?.barcode ? String(parsedJson.barcode).trim() : "";
-    const scannedTitle = parsedJson?.ten_sach
-      ? String(parsedJson.ten_sach).trim()
-      : parsedJson?.title
-        ? String(parsedJson.title).trim()
-        : titleHint || "";
-    const scannedAuthor = parsedJson?.tac_gia ? String(parsedJson.tac_gia).trim() : "";
-    const scannedPublisher = parsedJson?.xuat_ban_noi ? String(parsedJson.xuat_ban_noi).trim() : "";
-    const scannedYear =
-      parsedJson?.xuat_ban_nam && Number.isFinite(Number(parsedJson.xuat_ban_nam))
-        ? Number(parsedJson.xuat_ban_nam)
-        : null;
-    const scannedSize = parsedJson?.so_luong_kho ? String(parsedJson.so_luong_kho).trim() : "";
-    const scannedPages =
-      parsedJson?.so_luong_trang && Number.isFinite(Number(parsedJson.so_luong_trang))
-        ? Number(parsedJson.so_luong_trang)
-        : null;
-    const scannedPrice =
-      parsedJson?.tien !== undefined &&
-      parsedJson.tien !== null &&
-      String(parsedJson.tien).trim() !== "" &&
-      Number.isFinite(Number(parsedJson.tien))
-        ? Number(parsedJson.tien)
-        : null;
-    const scannedViTri = parsedJson?.vi_tri ? String(parsedJson.vi_tri).trim() : null;
-    const scannedNotes = parsedJson?.ghi_chu ? String(parsedJson.ghi_chu).trim() : "";
-
-    const primaryValue = scannedBarcode || code || trimmed;
-
-    setEditing((prev) => {
-      const base = prev ?? emptyForm();
-      const next: Partial<Book> = { ...base };
-
-      next.barcode = primaryValue;
-      if (scannedMaSo && !next.ma_so_sach?.trim()) next.ma_so_sach = scannedMaSo;
-
-      if (scannedTitle && !next.ten_sach?.trim()) next.ten_sach = scannedTitle;
-      if (scannedAuthor && !next.tac_gia?.trim()) next.tac_gia = scannedAuthor;
-      if (scannedPublisher && !next.xuat_ban_noi?.trim()) next.xuat_ban_noi = scannedPublisher;
-      if (scannedYear && !next.xuat_ban_nam) next.xuat_ban_nam = scannedYear;
-      if (scannedSize && !next.so_luong_kho?.trim()) next.so_luong_kho = scannedSize;
-      if (scannedPages && !next.so_luong_trang) next.so_luong_trang = scannedPages;
-      if (scannedPrice !== null && (next.tien === undefined || next.tien === null)) {
-        next.tien = scannedPrice;
-      }
-      if (scannedViTri && !next.vi_tri) next.vi_tri = scannedViTri;
-      if (scannedNotes && !next.ghi_chu?.trim()) next.ghi_chu = scannedNotes;
-
-      return next;
-    });
-
-    const normalizedPrimary = primaryValue.trim().toLowerCase();
-    const existingMatch = books.find((b) => {
-      if (b.id === editing?.id) return false;
-      return (b.barcode || "").trim().toLowerCase() === normalizedPrimary;
-    });
-
-    if (existingMatch) {
-      toast.warning(
-        `Đã điền mã "${primaryValue}", lưu ý mã này trùng với sách "${existingMatch.ten_sach}" đã có trong sổ`,
-      );
-    } else {
-      toast.success(`Đã quét mã barcode: ${primaryValue}`);
-    }
-  }
-
   async function save() {
     const ma_so_sach = editing?.ma_so_sach?.trim() || "";
     const ten_sach = editing?.ten_sach?.trim() || "";
     const tac_gia = editing?.tac_gia?.trim() || "";
-    const barcode = editing?.barcode?.trim() || null;
+    const barcode = deriveBarcodeFromBookCode(ma_so_sach) || null;
 
     if (!ma_so_sach) return toast.error("Vui lòng nhập mã số sách");
     if (!ten_sach) return toast.error("Vui lòng nhập tên sách");
@@ -583,7 +507,7 @@ function SachPage() {
         "Ngày vào sổ": formatDateVN(b.ngay_vao_so),
         STT: b.stt,
         "Mã số sách": b.ma_so_sach || "",
-        "Mã barcode": b.barcode || "",
+        "Mã barcode": deriveBarcodeFromBookCode(b.ma_so_sach || "") || b.barcode || "",
         "Tác giả": b.tac_gia,
         "Tên sách": b.ten_sach,
         "Vị trí lưu trữ": b.vi_tri || "Chưa xếp",
@@ -607,7 +531,6 @@ function SachPage() {
     {
       STT: 1,
       "Mã số sách": "MS-001",
-      "Mã barcode": "8934974178901",
       "Tên sách": "Nhật ký trong tù",
       "Tác giả": "Hồ Chí Minh",
       "Vị trí": "Tủ 1 - Tầng 1",
@@ -622,7 +545,6 @@ function SachPage() {
     {
       STT: 2,
       "Mã số sách": "MS-002",
-      "Mã barcode": "",
       "Tên sách": "Đường Kách Mệnh",
       "Tác giả": "Hồ Chí Minh",
       "Vị trí": "Kệ Bác Hồ",
@@ -646,15 +568,6 @@ function SachPage() {
       transform: (v) => {
         const s = v !== undefined && v !== null ? String(v).trim() : "";
         return s === "—" ? "" : s;
-      },
-    },
-    {
-      key: "barcode",
-      label: "Mã barcode",
-      aliases: ["Barcode", "Mã vạch", "Ma barcode"],
-      transform: (v) => {
-        const s = v !== undefined && v !== null ? String(v).trim() : "";
-        return !s || s === "—" ? null : s;
       },
     },
     { key: "ten_sach", label: "Tên sách", aliases: ["Sách", "Tên tác phẩm"], required: true },
@@ -713,21 +626,24 @@ function SachPage() {
     }
 
     const currentMaxStt = books.reduce((max, b) => Math.max(max, b.stt || 0), 0);
-    const toInsert = uniqueRows.map((r, idx) => ({
-      stt: r.stt ? Number(r.stt) : currentMaxStt + idx + 1,
-      ma_so_sach: String(r.ma_so_sach || "").trim(),
-      barcode: r.barcode ? String(r.barcode).trim() : null,
-      ten_sach: String(r.ten_sach || "").trim(),
-      tac_gia: String(r.tac_gia || "").trim(),
-      vi_tri: r.vi_tri ? String(r.vi_tri).trim() : null,
-      xuat_ban_noi: r.xuat_ban_noi ? String(r.xuat_ban_noi).trim() : null,
-      xuat_ban_nam: r.xuat_ban_nam ? Number(r.xuat_ban_nam) : null,
-      so_luong_kho: r.so_luong_kho ? String(r.so_luong_kho).trim() : null,
-      so_luong_trang: r.so_luong_trang ? Number(r.so_luong_trang) : null,
-      tien: r.tien ? Number(r.tien) : null,
-      ngay_vao_so: r.ngay_vao_so || format(new Date(), "yyyy-MM-dd"),
-      ghi_chu: r.ghi_chu ? String(r.ghi_chu).trim() : null,
-    }));
+    const toInsert = uniqueRows.map((r, idx) => {
+      const maSoSach = String(r.ma_so_sach || "").trim();
+      return {
+        stt: r.stt ? Number(r.stt) : currentMaxStt + idx + 1,
+        ma_so_sach: maSoSach,
+        barcode: deriveBarcodeFromBookCode(maSoSach) || null,
+        ten_sach: String(r.ten_sach || "").trim(),
+        tac_gia: String(r.tac_gia || "").trim(),
+        vi_tri: r.vi_tri ? String(r.vi_tri).trim() : null,
+        xuat_ban_noi: r.xuat_ban_noi ? String(r.xuat_ban_noi).trim() : null,
+        xuat_ban_nam: r.xuat_ban_nam ? Number(r.xuat_ban_nam) : null,
+        so_luong_kho: r.so_luong_kho ? String(r.so_luong_kho).trim() : null,
+        so_luong_trang: r.so_luong_trang ? Number(r.so_luong_trang) : null,
+        tien: r.tien ? Number(r.tien) : null,
+        ngay_vao_so: r.ngay_vao_so || format(new Date(), "yyyy-MM-dd"),
+        ghi_chu: r.ghi_chu ? String(r.ghi_chu).trim() : null,
+      };
+    });
 
     const { error } = await db.from("books").insert(toInsert);
     if (error) throw error;
@@ -817,7 +733,14 @@ function SachPage() {
                   <Input
                     placeholder="vd: MS-001, SHCM-01..."
                     value={editing?.ma_so_sach ?? ""}
-                    onChange={(e) => setEditing({ ...editing, ma_so_sach: e.target.value })}
+                    onChange={(e) => {
+                      const nextCode = e.target.value;
+                      setEditing({
+                        ...editing,
+                        ma_so_sach: nextCode,
+                        barcode: deriveBarcodeFromBookCode(nextCode),
+                      });
+                    }}
                   />
                   <p className="text-[11px] text-muted-foreground">
                     Mã số đăng ký / mã quản lý sách (bắt buộc, không trùng).
@@ -826,43 +749,23 @@ function SachPage() {
                 <div className="space-y-1.5">
                   <Label className="flex items-center gap-1.5">
                     <Barcode className="h-3.5 w-3.5 text-muted-foreground" />
-                    Mã barcode
+                    Mã barcode (tự sinh từ Mã số sách)
                   </Label>
-                  <div className="flex gap-1.5">
-                    <Input
-                      placeholder="Quét hoặc nhập mã vạch (tùy chọn)..."
-                      value={editing?.barcode ?? ""}
-                      onChange={(e) => setEditing({ ...editing, barcode: e.target.value })}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="shrink-0 gap-1.5 px-2.5"
-                      title="Mở camera quét mã QR / Barcode"
-                      onClick={() => setQrScannerOpen(true)}
-                    >
-                      <QrCode className="h-4 w-4 text-primary" />
-                      <span className="text-xs font-medium">Quét QR</span>
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="shrink-0 gap-1 px-2.5"
-                      title="Tự sinh mã barcode EAN-13 duy nhất nếu sách chưa có mã"
-                      onClick={handleGenerateBarcodeForEditing}
-                    >
-                      <Sparkles className="h-3.5 w-3.5 text-primary" />
-                      <span className="text-xs font-medium">Tự sinh</span>
-                    </Button>
-                  </div>
+                  <Input
+                    readOnly
+                    placeholder="Nhập Mã số sách để tự sinh barcode..."
+                    className="bg-muted/50 font-mono text-foreground cursor-default"
+                    value={deriveBarcodeFromBookCode(editing?.ma_so_sach ?? "")}
+                  />
                   <p className="text-[11px] text-muted-foreground">
-                    Quét bằng camera / máy quét mã vạch hoặc bấm <strong>Tự sinh</strong> nếu sách
-                    chưa có barcode.
+                    Tự động sinh từ Mã số sách (không tái sử dụng mã barcode in sẵn trên sách).
                   </p>
-                  {editing?.barcode?.trim() && (
+                  {deriveBarcodeFromBookCode(editing?.ma_so_sach ?? "") && (
                     <div className="mt-1.5 flex items-center justify-between gap-2 rounded-md border bg-white px-3 py-2">
                       <div className="h-14 w-48 shrink-0">
-                        <BookBarcodeSvg value={editing.barcode} />
+                        <BookBarcodeSvg
+                          value={deriveBarcodeFromBookCode(editing?.ma_so_sach ?? "")}
+                        />
                       </div>
                       <Button
                         type="button"
@@ -870,12 +773,13 @@ function SachPage() {
                         variant="outline"
                         className="h-7 gap-1 px-2 text-xs text-foreground"
                         onClick={() => {
+                          const code = deriveBarcodeFromBookCode(editing?.ma_so_sach ?? "");
                           setPrintTargetBooks([
                             {
-                              id: editing.id || "__draft__",
-                              ten_sach: editing.ten_sach?.trim() || "Sách mới",
-                              ma_so_sach: editing.ma_so_sach?.trim() || null,
-                              barcode: editing.barcode?.trim() || null,
+                              id: editing?.id || "__draft__",
+                              ten_sach: editing?.ten_sach?.trim() || "Sách mới",
+                              ma_so_sach: editing?.ma_so_sach?.trim() || null,
+                              barcode: code || null,
                             },
                           ]);
                           setPrintDialogOpen(true);
@@ -1028,22 +932,10 @@ function SachPage() {
             </DialogContent>
           </Dialog>
 
-          <BookQrScannerDialog
-            open={qrScannerOpen}
-            onOpenChange={setQrScannerOpen}
-            onScanned={handleBookFormQrScanned}
-            defaultBatchMode={false}
-            allowBatchToggle={false}
-            title="Quét mã QR / Barcode sách"
-            description="Đưa mã QR hoặc mã vạch trên sách vào khung camera (hoặc chọn ảnh) để tự động điền vào ô Mã barcode."
-          />
-
           <BookBarcodePrintDialog
             open={printDialogOpen}
             onOpenChange={setPrintDialogOpen}
             books={printTargetBooks}
-            allExistingBarcodes={books.map((b) => b.barcode || "").filter(Boolean)}
-            onAssignBarcodes={handleAssignBookBarcodes}
           />
         </div>
       </div>
@@ -1476,13 +1368,13 @@ function SachPage() {
                       )}
                     </TableCell>
                     <TableCell>
-                      {b.barcode ? (
+                      {deriveBarcodeFromBookCode(b.ma_so_sach || "") ? (
                         <Badge
                           variant="outline"
                           className="font-mono text-[11px] font-medium gap-1 bg-muted/40"
                         >
                           <Barcode className="h-3 w-3 shrink-0 text-muted-foreground" />
-                          {b.barcode}
+                          {deriveBarcodeFromBookCode(b.ma_so_sach || "")}
                         </Badge>
                       ) : (
                         <span className="text-xs text-muted-foreground italic">—</span>
@@ -1660,13 +1552,13 @@ function SachPage() {
                         {b.ma_so_sach}
                       </Badge>
                     )}
-                    {b.barcode && (
+                    {deriveBarcodeFromBookCode(b.ma_so_sach || "") && (
                       <Badge
                         variant="outline"
                         className="font-mono text-[11px] gap-1 text-muted-foreground"
                       >
                         <Barcode className="h-3 w-3 shrink-0" />
-                        {b.barcode}
+                        {deriveBarcodeFromBookCode(b.ma_so_sach || "")}
                       </Badge>
                     )}
                     {isBookBorrowed(b) ? (
