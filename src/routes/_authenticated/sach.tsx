@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
   SelectContent,
@@ -67,12 +68,16 @@ import {
   MapPin,
   Barcode,
   QrCode,
+  Printer,
 } from "lucide-react";
 import { exportToExcel, parseExcelDate } from "@/lib/excel";
 import { ExcelImportDialog, ColumnDef } from "@/components/excel-import-dialog";
 import { BookQrScannerDialog } from "@/components/book-qr-scanner-dialog";
 import { extractBookCodeFromScan } from "@/lib/book-qr";
 import { ViTriSelect } from "@/components/vi-tri-select";
+import { generateUniqueEan13Barcode } from "@/lib/barcode";
+import { BookBarcodeSvg } from "@/components/book-barcode-svg";
+import { BookBarcodePrintDialog, PrintableBookItem } from "@/components/book-barcode-print-dialog";
 import { SortConfig, sortItems, toggleSort } from "@/lib/sort";
 import { SortableTableHead, SortSelectControl, SortOption } from "@/components/sortable-table-head";
 import { createFileRoute } from "@tanstack/react-router";
@@ -167,9 +172,11 @@ function SachPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Partial<Book> | null>(null);
   const [qrScannerOpen, setQrScannerOpen] = useState(false);
-  const [qrTarget, setQrTarget] = useState<"barcode" | "ma_so_sach">("barcode");
   const [viewMode, setViewMode] = useState<"table" | "grid">("table");
   const [showNotes, setShowNotes] = useState(true);
+  const [selectedBookIds, setSelectedBookIds] = useState<string[]>([]);
+  const [printDialogOpen, setPrintDialogOpen] = useState(false);
+  const [printTargetBooks, setPrintTargetBooks] = useState<PrintableBookItem[]>([]);
 
   // Filter states
   const [search, setSearch] = useState("");
@@ -335,6 +342,74 @@ function SachPage() {
     return { totalCount, totalVal, totalPages, publishers, borrowedCount, onShelfCount };
   }, [books, currentlyBorrowedMap]);
 
+  const selectedIdSet = useMemo(() => new Set(selectedBookIds), [selectedBookIds]);
+
+  const allFilteredSelected =
+    sortedBooks.length > 0 && sortedBooks.every((b) => selectedIdSet.has(b.id));
+
+  function toggleSelectBook(id: string) {
+    setSelectedBookIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  }
+
+  function toggleSelectAllFiltered() {
+    const filteredIds = sortedBooks.map((b) => b.id);
+    if (filteredIds.length === 0) return;
+    setSelectedBookIds((prev) => {
+      const next = new Set(prev);
+      const everySelected = filteredIds.every((id) => next.has(id));
+      if (everySelected) {
+        filteredIds.forEach((id) => next.delete(id));
+      } else {
+        filteredIds.forEach((id) => next.add(id));
+      }
+      return Array.from(next);
+    });
+  }
+
+  function handleGenerateBarcodeForEditing() {
+    const existingBarcodes = books
+      .filter((b) => b.id !== editing?.id)
+      .map((b) => b.barcode || "")
+      .filter(Boolean);
+    const nextBarcode = generateUniqueEan13Barcode(existingBarcodes);
+    setEditing((prev) => ({ ...(prev ?? emptyForm()), barcode: nextBarcode }));
+    toast.success(`Đã tự sinh mã barcode: ${nextBarcode}`);
+  }
+
+  function openPrintForBooks(targetBooks: Book[]) {
+    if (targetBooks.length === 0) {
+      return toast.error("Không có sách nào để in barcode");
+    }
+    setPrintTargetBooks(
+      targetBooks.map((b) => ({
+        id: b.id,
+        ten_sach: b.ten_sach,
+        ma_so_sach: b.ma_so_sach,
+        barcode: b.barcode,
+      })),
+    );
+    setPrintDialogOpen(true);
+  }
+
+  async function handleAssignBookBarcodes(updates: Array<{ id: string; barcode: string }>) {
+    const persistedUpdates = updates.filter((u) => u.id !== "__draft__");
+    for (const u of persistedUpdates) {
+      const { error } = await db.from("books").update({ barcode: u.barcode }).eq("id", u.id);
+      if (error) throw error;
+    }
+    setPrintTargetBooks((prev) =>
+      prev.map((item) => {
+        const hit = updates.find((u) => u.id === item.id);
+        return hit ? { ...item, barcode: hit.barcode } : item;
+      }),
+    );
+    if (persistedUpdates.length > 0) {
+      qc.invalidateQueries({ queryKey: ["books"] });
+    }
+  }
+
   const hasFilter =
     search !== "" ||
     selectedYear !== "all" ||
@@ -350,11 +425,6 @@ function SachPage() {
     setStatusFilter("all");
     setStartDate("");
     setEndDate("");
-  }
-
-  function openQrScannerFor(target: "barcode" | "ma_so_sach") {
-    setQrTarget(target);
-    setQrScannerOpen(true);
   }
 
   function handleBookFormQrScanned(rawValue: string) {
@@ -404,20 +474,14 @@ function SachPage() {
     const scannedViTri = parsedJson?.vi_tri ? String(parsedJson.vi_tri).trim() : null;
     const scannedNotes = parsedJson?.ghi_chu ? String(parsedJson.ghi_chu).trim() : "";
 
-    const primaryValue =
-      qrTarget === "barcode" ? scannedBarcode || code || trimmed : scannedMaSo || code || trimmed;
+    const primaryValue = scannedBarcode || code || trimmed;
 
     setEditing((prev) => {
       const base = prev ?? emptyForm();
       const next: Partial<Book> = { ...base };
 
-      if (qrTarget === "barcode") {
-        next.barcode = primaryValue;
-        if (scannedMaSo && !next.ma_so_sach?.trim()) next.ma_so_sach = scannedMaSo;
-      } else {
-        next.ma_so_sach = primaryValue;
-        if (scannedBarcode && !next.barcode?.trim()) next.barcode = scannedBarcode;
-      }
+      next.barcode = primaryValue;
+      if (scannedMaSo && !next.ma_so_sach?.trim()) next.ma_so_sach = scannedMaSo;
 
       if (scannedTitle && !next.ten_sach?.trim()) next.ten_sach = scannedTitle;
       if (scannedAuthor && !next.tac_gia?.trim()) next.tac_gia = scannedAuthor;
@@ -437,10 +501,7 @@ function SachPage() {
     const normalizedPrimary = primaryValue.trim().toLowerCase();
     const existingMatch = books.find((b) => {
       if (b.id === editing?.id) return false;
-      if (qrTarget === "barcode") {
-        return (b.barcode || "").trim().toLowerCase() === normalizedPrimary;
-      }
-      return (b.ma_so_sach || "").trim().toLowerCase() === normalizedPrimary;
+      return (b.barcode || "").trim().toLowerCase() === normalizedPrimary;
     });
 
     if (existingMatch) {
@@ -448,11 +509,7 @@ function SachPage() {
         `Đã điền mã "${primaryValue}", lưu ý mã này trùng với sách "${existingMatch.ten_sach}" đã có trong sổ`,
       );
     } else {
-      toast.success(
-        qrTarget === "barcode"
-          ? `Đã quét mã barcode: ${primaryValue}`
-          : `Đã quét mã số sách: ${primaryValue}`,
-      );
+      toast.success(`Đã quét mã barcode: ${primaryValue}`);
     }
   }
 
@@ -713,6 +770,25 @@ function SachPage() {
             <FileDown className="mr-2 h-4 w-4 text-emerald-600" />
             Xuất Excel
           </Button>
+          <Button
+            variant="outline"
+            onClick={() => {
+              const chosen =
+                selectedBookIds.length > 0
+                  ? books.filter((b) => selectedIdSet.has(b.id))
+                  : sortedBooks;
+              openPrintForBooks(chosen);
+            }}
+            className="shadow-sm"
+            title={
+              selectedBookIds.length > 0
+                ? `In tem barcode cho ${selectedBookIds.length} sách đã chọn`
+                : "In tem barcode cho danh sách sách đang hiển thị"
+            }
+          >
+            <Printer className="mr-2 h-4 w-4 text-primary" />
+            {selectedBookIds.length > 0 ? `In barcode (${selectedBookIds.length})` : "In barcode"}
+          </Button>
           <Dialog
             open={open}
             onOpenChange={(v) => {
@@ -726,35 +802,23 @@ function SachPage() {
                 Thêm sách mới
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+            <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle className="flex items-center gap-2 text-xl">
                   <BookOpen className="h-5 w-5 text-primary" />
                   {editing?.id ? "Sửa thông tin sách" : "Thêm sách mới vào sổ"}
                 </DialogTitle>
               </DialogHeader>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 py-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 py-2">
                 <div className="space-y-1.5">
                   <Label>
                     Mã số sách <span className="text-destructive">*</span>
                   </Label>
-                  <div className="flex gap-1.5">
-                    <Input
-                      placeholder="vd: MS-001, SHCM-01..."
-                      value={editing?.ma_so_sach ?? ""}
-                      onChange={(e) => setEditing({ ...editing, ma_so_sach: e.target.value })}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      className="shrink-0"
-                      title="Quét QR / mã vạch vào Mã số sách"
-                      onClick={() => openQrScannerFor("ma_so_sach")}
-                    >
-                      <QrCode className="h-4 w-4 text-primary" />
-                    </Button>
-                  </div>
+                  <Input
+                    placeholder="vd: MS-001, SHCM-01..."
+                    value={editing?.ma_so_sach ?? ""}
+                    onChange={(e) => setEditing({ ...editing, ma_so_sach: e.target.value })}
+                  />
                   <p className="text-[11px] text-muted-foreground">
                     Mã số đăng ký / mã quản lý sách (bắt buộc, không trùng).
                   </p>
@@ -775,15 +839,53 @@ function SachPage() {
                       variant="outline"
                       className="shrink-0 gap-1.5 px-2.5"
                       title="Mở camera quét mã QR / Barcode"
-                      onClick={() => openQrScannerFor("barcode")}
+                      onClick={() => setQrScannerOpen(true)}
                     >
                       <QrCode className="h-4 w-4 text-primary" />
                       <span className="text-xs font-medium">Quét QR</span>
                     </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="shrink-0 gap-1 px-2.5"
+                      title="Tự sinh mã barcode EAN-13 duy nhất nếu sách chưa có mã"
+                      onClick={handleGenerateBarcodeForEditing}
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-primary" />
+                      <span className="text-xs font-medium">Tự sinh</span>
+                    </Button>
                   </div>
                   <p className="text-[11px] text-muted-foreground">
-                    Bấm Quét QR để quét bằng camera / ảnh hoặc dùng máy quét mã vạch.
+                    Quét bằng camera / máy quét mã vạch hoặc bấm <strong>Tự sinh</strong> nếu sách
+                    chưa có barcode.
                   </p>
+                  {editing?.barcode?.trim() && (
+                    <div className="mt-1.5 flex items-center justify-between gap-2 rounded-md border bg-white px-3 py-2">
+                      <div className="h-14 w-48 shrink-0">
+                        <BookBarcodeSvg value={editing.barcode} />
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-7 gap-1 px-2 text-xs text-foreground"
+                        onClick={() => {
+                          setPrintTargetBooks([
+                            {
+                              id: editing.id || "__draft__",
+                              ten_sach: editing.ten_sach?.trim() || "Sách mới",
+                              ma_so_sach: editing.ma_so_sach?.trim() || null,
+                              barcode: editing.barcode?.trim() || null,
+                            },
+                          ]);
+                          setPrintDialogOpen(true);
+                        }}
+                      >
+                        <Printer className="h-3.5 w-3.5 text-primary" />
+                        In tem
+                      </Button>
+                    </div>
+                  )}
                 </div>
                 <div className="space-y-1.5">
                   <Label>
@@ -932,12 +1034,16 @@ function SachPage() {
             onScanned={handleBookFormQrScanned}
             defaultBatchMode={false}
             allowBatchToggle={false}
-            title={qrTarget === "barcode" ? "Quét mã QR / Barcode sách" : "Quét mã QR / Mã số sách"}
-            description={
-              qrTarget === "barcode"
-                ? "Đưa mã QR hoặc mã vạch trên sách vào khung camera (hoặc chọn ảnh) để tự động điền vào ô Mã barcode."
-                : "Đưa mã QR hoặc mã vạch vào khung camera để tự động điền vào ô Mã số sách."
-            }
+            title="Quét mã QR / Barcode sách"
+            description="Đưa mã QR hoặc mã vạch trên sách vào khung camera (hoặc chọn ảnh) để tự động điền vào ô Mã barcode."
+          />
+
+          <BookBarcodePrintDialog
+            open={printDialogOpen}
+            onOpenChange={setPrintDialogOpen}
+            books={printTargetBooks}
+            allExistingBarcodes={books.map((b) => b.barcode || "").filter(Boolean)}
+            onAssignBarcodes={handleAssignBookBarcodes}
           />
         </div>
       </div>
@@ -1200,9 +1306,20 @@ function SachPage() {
           </div>
 
           <div className="flex items-center justify-between lg:justify-end gap-2.5 pt-2 lg:pt-0 border-t lg:border-t-0 flex-wrap">
-            <div className="text-xs text-muted-foreground font-medium">
-              Hiển thị <span className="text-foreground font-bold">{sortedBooks.length}</span> /{" "}
-              {books.length} sách
+            <div className="text-xs text-muted-foreground font-medium flex items-center gap-2 flex-wrap">
+              <span>
+                Hiển thị <span className="text-foreground font-bold">{sortedBooks.length}</span> /{" "}
+                {books.length} sách
+              </span>
+              {selectedBookIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedBookIds([])}
+                  className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary/20 transition-colors"
+                >
+                  Đã chọn {selectedBookIds.length} · Bỏ chọn
+                </button>
+              )}
             </div>
 
             <SortSelectControl options={BOOK_SORT_OPTIONS} sort={sort} onChangeSort={setSort} />
@@ -1239,6 +1356,13 @@ function SachPage() {
             <Table>
               <TableHeader className="bg-muted/50">
                 <TableRow>
+                  <TableHead className="w-10 text-center">
+                    <Checkbox
+                      checked={allFilteredSelected}
+                      onCheckedChange={toggleSelectAllFiltered}
+                      aria-label="Chọn tất cả sách đang hiển thị"
+                    />
+                  </TableHead>
                   <SortableTableHead
                     label="STT"
                     sortKey="stt"
@@ -1314,13 +1438,13 @@ function SachPage() {
                     sort={sort}
                     onSort={(k) => setSort((prev) => toggleSort(prev, k))}
                   />
-                  <TableHead className="w-24 text-right font-bold">Thao tác</TableHead>
+                  <TableHead className="w-28 text-right font-bold">Thao tác</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {sortedBooks.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={12} className="py-12 text-center text-muted-foreground">
+                    <TableCell colSpan={13} className="py-12 text-center text-muted-foreground">
                       {hasFilter
                         ? "Không tìm thấy sách phù hợp với bộ lọc"
                         : "Chưa có sách nào trong danh mục"}
@@ -1329,6 +1453,13 @@ function SachPage() {
                 )}
                 {sortedBooks.map((b) => (
                   <TableRow key={b.id} className="hover:bg-muted/40 transition-colors">
+                    <TableCell className="text-center">
+                      <Checkbox
+                        checked={selectedIdSet.has(b.id)}
+                        onCheckedChange={() => toggleSelectBook(b.id)}
+                        aria-label={`Chọn sách ${b.ten_sach}`}
+                      />
+                    </TableCell>
                     <TableCell className="text-center font-bold text-muted-foreground">
                       {b.stt}
                     </TableCell>
@@ -1446,6 +1577,15 @@ function SachPage() {
                           size="icon"
                           variant="ghost"
                           className="h-8 w-8 text-muted-foreground hover:text-primary"
+                          title="In tem barcode"
+                          onClick={() => openPrintForBooks([b])}
+                        >
+                          <Printer className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-8 w-8 text-muted-foreground hover:text-primary"
                           onClick={() => {
                             setEditing(b);
                             setOpen(true);
@@ -1504,6 +1644,11 @@ function SachPage() {
               <CardHeader className="pb-3 bg-gradient-to-r from-muted/60 via-muted/20 to-transparent">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-1.5 flex-wrap">
+                    <Checkbox
+                      checked={selectedIdSet.has(b.id)}
+                      onCheckedChange={() => toggleSelectBook(b.id)}
+                      aria-label={`Chọn sách ${b.ten_sach}`}
+                    />
                     <Badge
                       variant="secondary"
                       className="font-bold bg-primary/10 text-primary hover:bg-primary/20"
@@ -1552,6 +1697,15 @@ function SachPage() {
                     )}
                   </div>
                   <div className="flex items-center gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-7 w-7 text-muted-foreground hover:text-primary"
+                      title="In tem barcode"
+                      onClick={() => openPrintForBooks([b])}
+                    >
+                      <Printer className="h-3.5 w-3.5" />
+                    </Button>
                     <Button
                       size="icon"
                       variant="ghost"
